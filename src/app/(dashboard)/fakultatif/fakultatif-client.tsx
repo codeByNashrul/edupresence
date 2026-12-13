@@ -407,7 +407,7 @@ function AssignmentForm({
       <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
         {list.length === 0 && (
           <p className="p-2 text-sm text-slate-500">
-            Belum ada guru yang tersedia.
+            Belum ada guru atau staf yang tersedia.
           </p>
         )}
 
