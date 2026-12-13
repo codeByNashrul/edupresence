@@ -3,6 +3,7 @@ import { Role, StatusAbsensi } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { targetFakultatif, FakultatifScanError } from "@/lib/fakultatif/attendance";
 import { todayJakarta } from "@/lib/time";
 import { getJadwalEfektif, type JadwalEfektifItem } from "@/lib/jadwal-efektif";
 
@@ -64,7 +65,11 @@ export async function GET() {
       );
     }
 
-    const tanggal = todayJakarta();
+    const now = new Date();
+    const tanggal = todayJakarta(now);
+    const fakultatif = await targetFakultatif(userId, now);
+    const headers = {"Cache-Control": "no-store, no-cache, must-revalidate", "X-EduPresence-Attendance-Mode": fakultatif.jalur};
+    if (fakultatif.targets !== null) return NextResponse.json(fakultatif.targets, {headers});
 
     const [absensiHariIni, izinHariIni] = await Promise.all([
       prisma.absensi.findMany({
@@ -149,7 +154,7 @@ export async function GET() {
      * Jadwal induk yang ditukar akan hilang dari tanggal asal,
      * sedangkan jadwal hasil pertukaran akan muncul di slot barunya.
      */
-    if (isGuru) {
+    if (isGuru && fakultatif.jalur === "REGULER") {
       const jadwalHariIni = await getJadwalEfektif({
         tanggal,
         userId,
@@ -224,11 +229,10 @@ export async function GET() {
     });
 
     return NextResponse.json(targets, {
-      headers: {
-        "Cache-Control": "no-store, no-cache, must-revalidate",
-      },
+      headers,
     });
   } catch (error) {
+    if (error instanceof FakultatifScanError) return NextResponse.json({error: error.message}, {status: error.status});
     console.error("TARGET_ABSENSI_ERROR:", error);
 
     return NextResponse.json({ error: "Server error" }, { status: 500 });
