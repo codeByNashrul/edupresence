@@ -50,7 +50,7 @@ export async function routeScanFakultatif(userId: string, kodeQr: string, now: D
     const slot = pilihShiftScan(candidates, c.jam, c.mode.periode.batasAbsensi);
     if (!slot) throw new FakultatifScanError("Belum atau sudah di luar waktu scan shift Anda", 400);
     if (slot.assignment.absensi) throw new FakultatifScanError("Absensi shift ini sudah tercatat", 409);
-    const status = statusScanShift(c.jam, slot.jamBatasHadir);
+    const status = statusScanShift();
     const a = await tx.absensiFakultatif.create({data: {penugasanId: slot.assignment.id, status, sumber: "QR", waktuScan: now}});
     return {jalur: c.jalur, hasil: {
       success: true, id: a.id, tipe: "FAKULTATIF", status, waktu: c.jam,
