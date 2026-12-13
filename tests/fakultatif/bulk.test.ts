@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildBulk, deriveShiftTimes, normalizeTime, rosterKey } from "../../src/lib/fakultatif/bulk-rules";
+import { parseTanggal } from "../../src/lib/fakultatif/periode-rules";
+import type { PeriodeMode } from "../../src/lib/fakultatif/mode";
+const periode: PeriodeMode = {id:"p",nama:"Test",tanggalMulai:parseTanggal("2026-12-14"),tanggalSelesai:parseTanggal("2026-12-23"),batasAbsensi:"22:30",status:"DRAFT"};
+const shifts = [{nama:"Pagi",jamMulai:"06.30",jamSelesai:"11:00",userIds:["a","b"]},{nama:"Siang",jamMulai:"11:00",jamSelesai:"16:00",userIds:["a"]},{nama:"Malam",jamMulai:"19:30",jamSelesai:"22:30",userIds:["a"]}];
+const input = {tanggalMulai:"2026-12-16",tanggalSelesai:"2026-12-23",shifts};
+test("BULK-01 Normalize dot time",()=>assert.equal(normalizeTime("06.30"),"06:30"));
+test("BULK-02 Derive morning times",()=>assert.deepEqual(deriveShiftTimes("06:30","11:00"),{jamMulai:"06:30",jamSelesai:"11:00",jamBukaScan:"06:30",jamBatasHadir:"07:00",jamTutupScan:"11:00",jamMonitoring:"07:00"}));
+test("BULK-03 Generate 24 shifts and 32 assignments",()=>{const p=buildBulk(input,periode);assert.equal(p.shifts.length,24);assert.equal(p.shifts.reduce((n,s)=>n+s.userIds.length,0),32);});
+test("BULK-04 Reject overlapping teacher",()=>assert.throws(()=>buildBulk({...input,shifts:[shifts[0],{...shifts[1],jamMulai:"10:30"}]},periode),/PENUGASAN_SHIFT_BENTROK/));
+test("BULK-05 Reject outside period",()=>assert.throws(()=>buildBulk({...input,tanggalMulai:"2026-12-13"},periode),/SHIFT_DI_LUAR_PERIODE/));
+test("BULK-06 Reject empty roster",()=>assert.throws(()=>buildBulk({...input,shifts:[{...shifts[0],userIds:[]}]},periode),/SHIFT_BELUM_MEMILIKI_GURU/));
+test("BULK-07 Reject invalid clock",()=>assert.throws(()=>normalizeTime("06:75"),/FORMAT_JAM_TIDAK_VALID/));
+test("BULK-08 Normalize title only",()=>assert.equal(rosterKey("Ustadz Ahmad, S.T.*"),"ahmad"));

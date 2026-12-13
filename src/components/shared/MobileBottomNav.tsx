@@ -78,8 +78,10 @@ export default function MobileBottomNav({ role }: Props) {
     const combined = roles.flatMap((userRole) => menuMap[userRole] ?? []);
     return Array.from(
       new Map(combined.map((item) => [item.href, item])).values(),
+    ).filter(
+      (item) => item.href !== "/fakultatif" || role === "ADMIN",
     );
-  }, [roles]);
+  }, [roles, role]);
 
   const quickLinks = useMemo(() => {
     const allowed = new Set(menu.map((item) => item.href));

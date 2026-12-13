@@ -55,6 +55,21 @@ export default auth((req) => {
   }
 
   if (!session?.user) {
+    if (matchesRoute(pathname, "/api/fakultatif")) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "UNAUTHORIZED",
+        },
+        {
+          status: 401,
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
     return NextResponse.redirect(new URL("/login", nextUrl));
   }
 

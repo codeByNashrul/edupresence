@@ -46,8 +46,8 @@ export function nowJakarta() {
  * Menghasilkan tanggal hari ini di Jakarta yang dinormalisasi
  * ke pukul 00:00 UTC agar konsisten di local dan production.
  */
-export function todayJakarta() {
-  const { year, month, day } = getJakartaDateParts();
+export function todayJakarta(date: Date = new Date()) {
+  const { year, month, day } = getJakartaDateParts(date);
 
   return new Date(
     Date.UTC(Number(year), Number(month) - 1, Number(day), 0, 0, 0, 0),
@@ -60,8 +60,8 @@ export function todayJakarta() {
  * 11:00
  * 23:59
  */
-export function timeJakarta() {
-  const { hour, minute } = getJakartaDateParts();
+export function timeJakarta(date: Date = new Date()) {
+  const { hour, minute } = getJakartaDateParts(date);
 
   return `${hour}:${minute}`;
 }
