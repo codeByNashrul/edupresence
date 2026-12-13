@@ -18,14 +18,16 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
   const [to, setTo] = useState(periode.tanggalSelesai.slice(0, 10));
   const [slots, setSlots] = useState<Template[]>(initial);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [excluded, setExcluded] = useState<string[]>([]);
   const [filename, setFilename] = useState("");
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const names = [...new Set(slots.flatMap(s => s.names ?? []))];
   const matchedId = (n: string) => Object.prototype.hasOwnProperty.call(mapping, n) ? mapping[n] : "";
-  const unresolved = names.filter(n => !matchedId(n));
+  const skipped = names.filter(n => excluded.includes(n));
+  const unresolved = names.filter(n => !excluded.includes(n) && !matchedId(n));
   const days = Math.max(0, (Date.parse(to) - Date.parse(from)) / 86400000 + 1) || 0;
-  const ids = (s: Template) => s.names ? s.names.map(matchedId) : s.userIds;
+  const ids = (s: Template) => s.names ? s.names.filter(n => !excluded.includes(n)).map(matchedId) : s.userIds;
   const total = slots.reduce((n,s) => n + ids(s).filter(Boolean).length, 0);
   function update(i: number, patch: Partial<Template>) {setSlots(old => old.map((s,j) => j === i ? {...s,...patch} : s));}
   async function importFile(file: File) {
@@ -55,7 +57,7 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
         const matches = teachers.filter(g => rosterKey(g.nama) === rosterKey(n));
         if (matches.length === 1) next[n] = matches[0].id;
       }
-      setSlots(parsed); setMapping(next); setFilename(file.name);
+      setSlots(parsed); setMapping(next); setExcluded([]); setFilename(file.name);
       setFrom(""); setTo("");
     } catch (e) {setError(e instanceof Error ? e.message : "File tidak dapat dibaca.");}
     finally {setReading(false);}
@@ -69,7 +71,7 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
         if (!userIds.length || userIds.some(id => !id) || new Set(userIds).size !== userIds.length) throw new Error(`Periksa pendamping shift ${s.nama}.`);
         return {nama: s.nama, jamMulai: normalizeTime(s.jamMulai), jamSelesai: normalizeTime(s.jamSelesai), userIds};
       });
-      if (!window.confirm(`Buat ${days * slots.length} shift dan ${days * total} penugasan pada ${from} sampai ${to}?`)) return;
+      if (!window.confirm(`Buat ${days * slots.length} shift dan ${days * total} penugasan pada ${from} sampai ${to}?${skipped.length ? `\n${skipped.length} nama dikecualikan sebagai staf: ${skipped.join(", ")}.` : ""}`)) return;
       onSubmit({periodeId: periode.id, tanggalMulai: from, tanggalSelesai: to, shifts});
     } catch (e) {setError(e instanceof Error ? e.message : "Jadwal tidak valid.");}
   }}>
@@ -82,17 +84,17 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
       <label className="block text-sm font-medium">Import roster Excel (opsional)<input type="file" accept=".xlsx" disabled={reading} className="mt-2 block w-full text-sm" onChange={e=>{const file=e.target.files?.[0]; if(file) void importFile(file); e.target.value="";}}/></label>
       <p className="text-xs text-slate-500">Format: baris 1 rentang jam, baris 2 nama shift, baris 3 dan seterusnya nama guru per kolom. Cocokkan nama dan pilih rentang tanggal secara eksplisit setelah import.</p>
       {reading && <p role="status">Membaca Excel...</p>}
-      {filename && <><p className="break-all text-sm">{filename} · {names.length-unresolved.length}/{names.length} nama cocok</p><button type="button" className="text-sm text-indigo-600" onClick={()=>{setFilename("");setMapping({});setSlots(initial());}}>Kembali ke input manual</button></>}
+      {filename && <><p className="break-all text-sm">{filename} · {names.length-unresolved.length-skipped.length} cocok · {skipped.length} staf dilewati · {unresolved.length} belum cocok</p><button type="button" className="text-sm text-indigo-600" onClick={()=>{setFilename("");setMapping({});setExcluded([]);setSlots(initial());}}>Kembali ke input manual</button></>}
     </div>
     {filename && <details open={unresolved.length > 0} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <summary className="cursor-pointer text-sm font-medium">Periksa pemetaan nama ({unresolved.length} belum cocok)</summary>
-      <p className="my-2 text-xs text-slate-500">Nama bertanda * tetap ditampilkan; arti tanda tersebut perlu diperiksa pada jadwal asli. Tidak ada pencocokan fuzzy otomatis.</p>
-      <div className="max-h-96 space-y-2 overflow-auto">{names.map(n=><label key={n} className="block text-xs">{n}<select className={field} value={matchedId(n)} onChange={e=>setMapping(old=>({...old,[n]:e.target.value}))}><option value="">Pilih guru</option>{teachers.map(g=><option key={g.id} value={g.id}>{g.nama}</option>)}</select></label>)}</div>
+      <p className="my-2 text-xs text-slate-500">Nama bertanda * tetap ditampilkan; arti tanda tersebut perlu diperiksa pada jadwal asli. Tidak ada pencocokan fuzzy otomatis. Pilih Lewati (staf) hanya untuk nama yang sudah dipastikan mengikuti kehadiran harian staf.</p>
+      <div className="max-h-96 space-y-2 overflow-auto">{names.map(n=><label key={n} className="block text-xs">{n}<select className={field} value={excluded.includes(n) ? "__SKIP_STAFF__" : matchedId(n)} onChange={e=>{const value=e.target.value; if(value==="__SKIP_STAFF__"){setExcluded(old=>[...old.filter(name=>name!==n),n]);setMapping(old=>({...old,[n]:""}));}else{setExcluded(old=>old.filter(name=>name!==n));setMapping(old=>({...old,[n]:value}));}}}><option value="">Pilih guru</option><option value="__SKIP_STAFF__">Lewati (staf — kehadiran harian)</option>{teachers.map(g=><option key={g.id} value={g.id}>{g.nama}</option>)}</select></label>)}</div>
     </details>}
     {slots.map((s,i)=><div key={i} className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex items-center gap-2"><label className="flex-1 text-sm">Nama shift<input className={field} required maxLength={100} value={s.nama} onChange={e=>update(i,{nama:e.target.value})}/></label>{!filename && slots.length>1 && <button type="button" className="text-xs text-red-600" onClick={()=>setSlots(old=>old.filter((_,j)=>i!==j))}>Hapus</button>}</div>
       <div className="grid grid-cols-2 gap-3"><label className="text-sm">Jam mulai<input className={field} required pattern={pattern} placeholder="06:30" value={s.jamMulai} onChange={e=>update(i,{jamMulai:e.target.value})}/></label><label className="text-sm">Jam selesai<input className={field} required pattern={pattern} placeholder="11:00" value={s.jamSelesai} onChange={e=>update(i,{jamSelesai:e.target.value})}/></label></div>
-      {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length}/{s.names.length} pendamping cocok</summary><p className="text-xs text-slate-500">{s.names.join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 max-h-56 space-y-2 overflow-auto">{teachers.map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}</label>)}</div></details>}
+      {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length} guru cocok · {s.names.filter(n=>excluded.includes(n)).length} staf dilewati</summary><p className="text-xs text-slate-500">{s.names.map(n=>excluded.includes(n)?`${n} (dilewati)`:n).join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 max-h-56 space-y-2 overflow-auto">{teachers.map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}</label>)}</div></details>}
     </div>)}
     {!filename && slots.length<8 && <button type="button" className="text-sm font-medium text-indigo-600" onClick={()=>setSlots(old=>[...old,{nama:"",jamMulai:"",jamSelesai:"",userIds:[]}])}>+ Tambah shift</button>}
     <p className="text-sm font-medium">{days} hari · {days*slots.length} shift · {days*total} penugasan</p>
