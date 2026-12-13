@@ -233,13 +233,15 @@ async function main() {
 
     pass("Dynamic shifts persisted");
 
+    await aturPenugasanFakultatif(ADMIN, shiftPagi.id, [STAFF]);
+    assert.equal(await prisma.penugasanFakultatif.count({
+      where: { shiftId: shiftPagi.id, userId: STAFF },
+    }), 1);
     await assert.rejects(
-      () => aturPenugasanFakultatif(
-        ADMIN, shiftPagi.id, [STAFF],
-      ),
+      () => aturPenugasanFakultatif(ADMIN, shiftPagi.id, [ADMIN]),
       /PENUGASAN_GURU_TIDAK_VALID/,
     );
-    pass("Staff-only user cannot receive teacher assignment");
+    pass("Active staff eligible; admin without eligible roles denied");
 
     await assert.rejects(
       () => aturPenugasanFakultatif(
@@ -254,7 +256,7 @@ async function main() {
     );
 
     await aturPenugasanFakultatif(
-      ADMIN, shiftSiang.id, [GURU_A, GURU_B],
+      ADMIN, shiftSiang.id, [GURU_A, GURU_B, STAFF],
     );
 
     assert.equal(
