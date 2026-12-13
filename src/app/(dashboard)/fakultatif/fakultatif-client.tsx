@@ -342,7 +342,7 @@ function ShiftForm({shift, periode, onSubmit}: {shift?: Shift; periode: Periode;
       <Field label="Jam mulai (WIB)"><input className={inputClass} name="jamMulai" placeholder="06:30" pattern="(?:[01]?[0-9]|2[0-3])[:.][0-5][0-9]" defaultValue={shift?.jamMulai} required/></Field>
       <Field label="Jam selesai (WIB)"><input className={inputClass} name="jamSelesai" placeholder="11:00" pattern="(?:[01]?[0-9]|2[0-3])[:.][0-5][0-9]" defaultValue={shift?.jamSelesai} required/></Field>
     </div>
-    <p className="text-xs text-slate-500">Scan dibuka saat shift mulai dan ditutup saat selesai. Batas hadir dan monitoring otomatis 30 menit setelah mulai (atau sebelum tutup jika shift singkat). Menyimpan ulang akan menghitung kembali waktu tersebut.</p>
+    <p className="text-xs text-slate-500">Scan dibuka saat shift mulai dan ditutup saat selesai. Semua scan valid tercatat HADIR. Monitoring otomatis 30 menit setelah mulai (atau sebelum tutup jika shift singkat), bukan batas hadir. Menyimpan ulang akan menghitung kembali waktu tersebut.</p>
     {error && <p role="alert" className="text-sm text-red-600">{messages[error] ?? error}</p>}
     <button className={primary} type="submit">{shift ? "Simpan shift" : "Tambah shift"}</button>
   </form>;
@@ -953,10 +953,9 @@ export default function FakultatifClient({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
                     {[
                       ["Buka scan", shift.jamBukaScan],
-                      ["Batas hadir", shift.jamBatasHadir],
                       ["Tutup scan", shift.jamTutupScan],
                       ["Monitoring", shift.jamMonitoring],
                     ].map(([label, value]) => (
