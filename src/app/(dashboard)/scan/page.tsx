@@ -26,6 +26,7 @@ interface HasilScan {
   status: string;
   waktu: string;
   ruangan: string;
+  namaShift?: string;
 }
 
 interface TargetAbsensi {
@@ -38,6 +39,7 @@ interface TargetAbsensi {
 }
 
 const tipeLabel: Record<string, string> = {
+  FAKULTATIF: "Pendampingan Fakultatif",
   BERANGKAT: "Absen Berangkat",
   JAM_MENGAJAR: "Absen Jam Mengajar",
   PULANG: "Absen Pulang",
@@ -47,6 +49,9 @@ const statusLabel: Record<string, string> = {
   HADIR: "Hadir",
   TERLAMBAT: "Terlambat",
   TIDAK_HADIR: "Tidak Hadir",
+  ALPHA: "Tidak Hadir",
+  IZIN: "Izin",
+  SAKIT: "Sakit",
   BELUM: "Belum Scan",
 };
 
@@ -64,6 +69,9 @@ const statusBadge: Record<
       "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400",
     icon: AlertCircle,
   },
+  ALPHA: { className: "bg-red-100 text-red-700", icon: XCircle },
+  IZIN: { className: "bg-blue-100 text-blue-700", icon: AlertCircle },
+  SAKIT: { className: "bg-amber-100 text-amber-700", icon: AlertCircle },
   TIDAK_HADIR: {
     className:
       "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400",
@@ -77,6 +85,7 @@ const statusBadge: Record<
 };
 
 const tipeIcon: Record<string, React.ElementType> = {
+  FAKULTATIF: Clock,
   BERANGKAT: Sun,
   JAM_MENGAJAR: BookOpen,
   PULANG: Sunset,
@@ -277,7 +286,7 @@ export default function ScanPage() {
               Siap Scan QR
             </h2>
             <p className="text-sm text-gray-500 dark:text-gray-400 mb-8 max-w-xs mx-auto">
-              Pastikan Anda berada di ruangan yang sesuai dengan jadwal mengajar
+              Gunakan QR Absen Berangkat untuk pendampingan fakultatif, atau QR sesuai jadwal reguler Anda.
             </p>
             <button
               type="button"
@@ -336,7 +345,7 @@ export default function ScanPage() {
           </div>
           <div className="p-6 space-y-3">
             {[
-              { label: "Tipe", value: tipeLabel[hasil.tipe] ?? hasil.tipe },
+              { label: "Tipe", value: hasil.namaShift ? "Pendampingan " + hasil.namaShift : tipeLabel[hasil.tipe] ?? hasil.tipe },
               {
                 label: "Status",
                 value: statusLabel[hasil.status] ?? hasil.status,
