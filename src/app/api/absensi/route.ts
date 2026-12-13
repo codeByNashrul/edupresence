@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { isPrismaUniqueConstraintError } from "@/lib/prisma-errors";
 import { auth } from "@/lib/auth";
 import { nowJakarta, todayJakarta, timeJakarta } from "@/lib/time";
+import { routeScanFakultatif, FakultatifScanError } from "@/lib/fakultatif/attendance";
 import { getJadwalEfektif } from "@/lib/jadwal-efektif";
 
 function toMinutes(time: string) {
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
       kodeQr?: string;
     };
 
-    if (!kodeQr?.trim()) {
+    if (typeof kodeQr !== "string" || !kodeQr.trim()) {
       return NextResponse.json(
         { error: "Kode QR wajib diisi" },
         { status: 400 },
@@ -71,8 +72,10 @@ export async function POST(req: Request) {
     const isGuru = sessionRoles.has(Role.GURU);
 
     const now = nowJakarta();
-    const tanggal = todayJakarta();
-    const jamSekarang = timeJakarta();
+    const tanggal = todayJakarta(now);
+    const jamSekarang = timeJakarta(now);
+    const fakultatif = await routeScanFakultatif(userId, kodeQr, now);
+    if (fakultatif.hasil) return NextResponse.json(fakultatif.hasil, {headers: {"Cache-Control": "no-store"}});
     const menitSekarang = toMinutes(jamSekarang);
 
     const [pengaturan, izinHariIni] = await Promise.all([
@@ -384,6 +387,8 @@ export async function POST(req: Request) {
       ditukarDengan,
     });
   } catch (error) {
+    if (error instanceof FakultatifScanError) return NextResponse.json({error: error.message}, {status: error.status});
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") return NextResponse.json({error: "Data berubah. Silakan scan ulang."}, {status: 409});
     if (isPrismaUniqueConstraintError(error)) {
       return NextResponse.json(
         { error: "Absensi ini sudah tercatat. Silakan muat ulang data." },
