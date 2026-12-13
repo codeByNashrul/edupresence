@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
+import FakultatifSwapPanel from "./fakultatif-swap-panel";
 import {
     AlertCircle,
     ArrowLeftRight,
@@ -795,6 +796,8 @@ export default function TukarJadwalPage() {
                     <p>{success}</p>
                 </div>
             )}
+
+            {(isGuru || isManagement) && <FakultatifSwapPanel />}
 
             {isManagement && !isGuru ? (
                 <section className="space-y-4">
