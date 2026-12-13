@@ -191,7 +191,9 @@ export async function publikasiPeriodeFakultatif(
           !user.aktif ||
           (
             user.role !== "GURU" &&
-            !user.rolesTambahan.includes("GURU")
+            user.role !== "STAFF" &&
+            !user.rolesTambahan.includes("GURU") &&
+            !user.rolesTambahan.includes("STAFF")
           ),
       );
 
