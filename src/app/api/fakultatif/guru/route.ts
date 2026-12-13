@@ -14,10 +14,10 @@ export async function GET() {
       where: {
         aktif: true,
         OR: [
-          { role: "GURU" },
+          { role: { in: ["GURU", "STAFF"] } },
           {
             rolesTambahan: {
-              has: "GURU",
+              hasSome: ["GURU", "STAFF"],
             },
           },
         ],
@@ -25,6 +25,7 @@ export async function GET() {
       select: {
         id: true,
         nama: true,
+        role: true,
         guru: {
           select: {
             sapaan: true,
@@ -40,6 +41,7 @@ export async function GET() {
       guru.map((user) => ({
         id: user.id,
         nama: user.nama,
+        role: user.role,
         sapaan: user.guru?.sapaan ?? null,
       })),
     );
