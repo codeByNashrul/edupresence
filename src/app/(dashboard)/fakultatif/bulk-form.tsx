@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { deriveShiftTimes, normalizeTime, rosterKey } from "@/lib/fakultatif/bulk-rules";
 
-type Guru = {id: string; nama: string};
+type Guru = {id: string; nama: string; role?: string};
 type Template = {nama: string; jamMulai: string; jamSelesai: string; userIds: string[]; names?: string[]};
 const initial = (): Template[] => [
   {nama: "Pagi", jamMulai: "06:30", jamSelesai: "11:00", userIds: []},
@@ -80,19 +80,19 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
     </div>
     <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <label className="block text-sm font-medium">Import roster Excel (opsional)<input type="file" accept=".xlsx" disabled={reading} className="mt-2 block w-full text-sm" onChange={e=>{const file=e.target.files?.[0]; if(file) void importFile(file); e.target.value="";}}/></label>
-      <p className="text-xs text-slate-500">Format: baris 1 rentang jam, baris 2 nama shift, baris 3 dan seterusnya nama guru per kolom. Cocokkan nama dan pilih rentang tanggal secara eksplisit setelah import.</p>
+      <p className="text-xs text-slate-500">Format: baris 1 rentang jam, baris 2 nama shift, baris 3 dan seterusnya nama pendamping per kolom. Cocokkan nama dan pilih rentang tanggal secara eksplisit setelah import.</p>
       {reading && <p role="status">Membaca Excel...</p>}
       {filename && <><p className="break-all text-sm">{filename} · {names.length-unresolved.length}/{names.length} nama cocok</p><button type="button" className="text-sm text-indigo-600" onClick={()=>{setFilename("");setMapping({});setSlots(initial());}}>Kembali ke input manual</button></>}
     </div>
     {filename && <details open={unresolved.length > 0} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <summary className="cursor-pointer text-sm font-medium">Periksa pemetaan nama ({unresolved.length} belum cocok)</summary>
       <p className="my-2 text-xs text-slate-500">Nama bertanda * tetap ditampilkan; arti tanda tersebut perlu diperiksa pada jadwal asli. Tidak ada pencocokan fuzzy otomatis.</p>
-      <div className="max-h-96 space-y-2 overflow-auto">{names.map(n=><label key={n} className="block text-xs">{n}<select className={field} value={matchedId(n)} onChange={e=>setMapping(old=>({...old,[n]:e.target.value}))}><option value="">Pilih guru</option>{teachers.map(g=><option key={g.id} value={g.id}>{g.nama}</option>)}</select></label>)}</div>
+      <div className="max-h-96 space-y-2 overflow-auto">{names.map(n=><label key={n} className="block text-xs">{n}<select className={field} value={matchedId(n)} onChange={e=>setMapping(old=>({...old,[n]:e.target.value}))}><option value="">Pilih pendamping</option>{teachers.map(g=><option key={g.id} value={g.id}>{g.nama}{g.role === "STAFF" ? " (Staf)" : ""}</option>)}</select></label>)}</div>
     </details>}
     {slots.map((s,i)=><div key={i} className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex items-center gap-2"><label className="flex-1 text-sm">Nama shift<input className={field} required maxLength={100} value={s.nama} onChange={e=>update(i,{nama:e.target.value})}/></label>{!filename && slots.length>1 && <button type="button" className="text-xs text-red-600" onClick={()=>setSlots(old=>old.filter((_,j)=>i!==j))}>Hapus</button>}</div>
       <div className="grid grid-cols-2 gap-3"><label className="text-sm">Jam mulai<input className={field} required pattern={pattern} placeholder="06:30" value={s.jamMulai} onChange={e=>update(i,{jamMulai:e.target.value})}/></label><label className="text-sm">Jam selesai<input className={field} required pattern={pattern} placeholder="11:00" value={s.jamSelesai} onChange={e=>update(i,{jamSelesai:e.target.value})}/></label></div>
-      {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length}/{s.names.length} pendamping cocok</summary><p className="text-xs text-slate-500">{s.names.join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 max-h-56 space-y-2 overflow-auto">{teachers.map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}</label>)}</div></details>}
+      {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length}/{s.names.length} pendamping cocok</summary><p className="text-xs text-slate-500">{s.names.join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 max-h-56 space-y-2 overflow-auto">{teachers.map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}{g.role === "STAFF" ? " (Staf)" : ""}</label>)}</div></details>}
     </div>)}
     {!filename && slots.length<8 && <button type="button" className="text-sm font-medium text-indigo-600" onClick={()=>setSlots(old=>[...old,{nama:"",jamMulai:"",jamSelesai:"",userIds:[]}])}>+ Tambah shift</button>}
     <p className="text-sm font-medium">{days} hari · {days*slots.length} shift · {days*total} penugasan</p>
