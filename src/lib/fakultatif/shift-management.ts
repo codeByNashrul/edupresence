@@ -91,8 +91,8 @@ async function assertGuruAktif(
       id: { in: userIds },
       aktif: true,
       OR: [
-        { role: "GURU" },
-        { rolesTambahan: { has: "GURU" } },
+        { role: { in: ["GURU", "STAFF"] } },
+        { rolesTambahan: { hasSome: ["GURU", "STAFF"] } },
       ],
     },
     select: { id: true },
