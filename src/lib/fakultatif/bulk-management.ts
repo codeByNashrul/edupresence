@@ -17,7 +17,7 @@ export async function buatJadwalBerulang(actorId: string, periodeId: string, inp
     const existing = await tx.shiftFakultatif.findFirst({where: {periodeId, tanggal: {gte: plan.from, lte: plan.to}}, select: {id: true}});
     if (existing) throw new FakultatifError("BULK_TANGGAL_SUDAH_TERISI", 409);
     const userIds = [...new Set(plan.shifts.flatMap(s => s.userIds))];
-    const users = await tx.user.count({where: {id: {in: userIds}, aktif: true, OR: [{role: "GURU"}, {rolesTambahan: {has: "GURU"}}]}});
+    const users = await tx.user.count({where: {id: {in: userIds}, aktif: true, OR: [{role: {in: ["GURU", "STAFF"]}}, {rolesTambahan: {hasSome: ["GURU", "STAFF"]}}]}});
     if (users !== userIds.length) throw new FakultatifError("PENUGASAN_GURU_TIDAK_VALID", 409);
     let total = 0;
     for (const {userIds, ...data} of plan.shifts) {
