@@ -23,8 +23,9 @@ export function pilihShiftScan<T extends ScanSlot>(slots: readonly T[], jam: str
   return matched[0] ?? null;
 }
 
-export function statusScanShift(jam: string, batas: string): "HADIR" | "TERLAMBAT" {
-  return jam > batas ? "TERLAMBAT" : "HADIR";
+// Called only after the server validates the active scan window.
+export function statusScanShift(): "HADIR" {
+  return "HADIR";
 }
 
 export function statusTargetShift(existing: string | null, izin: string | null, jam: string, tutup: string) {
