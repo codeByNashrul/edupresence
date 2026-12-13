@@ -30,6 +30,7 @@ import {
   CalendarRange,
   UserCircle2,
   ArrowLeftRight,
+  CalendarClock,
 } from "lucide-react";
 
 const menuAdmin = [
@@ -43,6 +44,7 @@ const menuAdmin = [
   { label: "Jadwal Mata Pelajaran", href: "/jadwal" },
   { label: "Informasi Tukar Jadwal", href: "/tukar-jadwal" },
   { label: "Informasi Piket KBM", href: "/piket" },
+  { label: "Efektif Fakultatif", href: "/fakultatif" },
   { label: "Kalender Akademik", href: "/kalender-akademik" },
   { label: "Kegiatan Siswa", href: "/kegiatan-siswa" },
   { label: "Monitor Izin", href: "/izin/monitor" },
@@ -145,6 +147,7 @@ export const iconMap: Record<string, React.ElementType> = {
   "/izin/monitor": FileCheck,
   "/piket": ClipboardList,
   "/tukar-jadwal": ArrowLeftRight,
+  "/fakultatif": CalendarClock,
 };
 
 // Role yang punya halaman /profil
@@ -197,8 +200,10 @@ export default function Sidebar({
 
     return Array.from(
       new Map(combinedMenu.map((item) => [item.href, item] as const)).values(),
+    ).filter(
+      (item) => item.href !== "/fakultatif" || role === "ADMIN",
     );
-  }, [userRoles]);
+  }, [userRoles, role]);
 
   const hasScan = menu.some((item) => item.href === "/scan");
 

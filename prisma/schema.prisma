@@ -34,6 +34,11 @@ model User {
   tukarJadwalDiajukan TukarJadwal[] @relation("UserTukarPengaju")
   tukarJadwalDiterima TukarJadwal[] @relation("UserTukarPenerima")
 
+  penugasanFakultatif PenugasanFakultatif[]
+  tukarShiftDiajukan  TukarShiftFakultatif[] @relation("FakultatifPengaju")
+  tukarShiftDiterima  TukarShiftFakultatif[] @relation("FakultatifPenerima")
+  auditFakultatif     AuditFakultatif[]
+
   @@map("users")
 }
 
@@ -503,4 +508,200 @@ enum StatusTukarJadwal {
   DISETUJUI
   DITOLAK
   DIBATALKAN
+}
+
+enum StatusPeriodeFakultatif {
+  DRAFT
+  PUBLISHED
+  DIBATALKAN
+}
+
+enum StatusTukarShiftFakultatif {
+  MENUNGGU
+  DISETUJUI
+  DITOLAK
+  DIBATALKAN
+  KEDALUWARSA
+}
+
+enum StatusDispatchFakultatif {
+  READY
+  PROCESSING
+  QUEUED
+  SENT
+  FAILED
+  UNKNOWN
+}
+
+model PeriodeFakultatif {
+  id             String   @id @default(cuid())
+  nama           String
+  tanggalMulai   DateTime @db.Date
+  tanggalSelesai DateTime @db.Date
+  batasAbsensi   String   @default("22:30")
+
+  status      StatusPeriodeFakultatif @default(DRAFT)
+  publishedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shifts ShiftFakultatif[]
+  audit  AuditFakultatif[]
+
+  @@index([status, tanggalMulai, tanggalSelesai])
+  @@map("periode_fakultatif")
+}
+
+model ShiftFakultatif {
+  id        String @id @default(cuid())
+  periodeId String
+
+  tanggal    DateTime @db.Date
+  nama       String
+  jamMulai   String
+  jamSelesai String
+
+  jamBukaScan   String
+  jamBatasHadir String
+  jamTutupScan  String
+  jamMonitoring String
+
+  aktif Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  periode   PeriodeFakultatif     @relation(fields: [periodeId], references: [id], onDelete: Restrict)
+  penugasan PenugasanFakultatif[]
+  dispatch  FakultatifDispatch?
+
+  @@unique([periodeId, tanggal, nama])
+  @@unique([periodeId, tanggal, jamMulai, jamSelesai])
+  @@index([tanggal, aktif])
+  @@index([tanggal, jamMonitoring])
+  @@map("shift_fakultatif")
+}
+
+model PenugasanFakultatif {
+  id      String @id @default(cuid())
+  shiftId String
+  userId  String
+
+  versi     Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shift ShiftFakultatif @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  user  User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  absensi AbsensiFakultatif?
+
+  tukarPengaju  TukarShiftFakultatif[] @relation("FakultatifPenugasanPengaju")
+  tukarPenerima TukarShiftFakultatif[] @relation("FakultatifPenugasanPenerima")
+
+  @@unique([shiftId, userId])
+  @@index([userId])
+  @@map("penugasan_fakultatif")
+}
+
+model AbsensiFakultatif {
+  id          String @id @default(cuid())
+  penugasanId String @unique
+
+  status    StatusAbsensi
+  sumber    SumberAbsensi @default(QR)
+  waktuScan DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  penugasan PenugasanFakultatif @relation(fields: [penugasanId], references: [id], onDelete: Restrict)
+
+  @@index([status])
+  @@map("absensi_fakultatif")
+}
+
+model TukarShiftFakultatif {
+  id String @id @default(cuid())
+
+  pengajuId  String
+  penerimaId String
+
+  penugasanPengajuId  String
+  penugasanPenerimaId String
+
+  versiPengaju  Int
+  versiPenerima Int
+
+  status           StatusTukarShiftFakultatif @default(MENUNGGU)
+  alasan           String?
+  catatanTanggapan String?
+
+  ditanggapiAt DateTime?
+  dibatalkanAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  pengaju  User @relation("FakultatifPengaju", fields: [pengajuId], references: [id], onDelete: Restrict)
+  penerima User @relation("FakultatifPenerima", fields: [penerimaId], references: [id], onDelete: Restrict)
+
+  penugasanPengaju  PenugasanFakultatif @relation("FakultatifPenugasanPengaju", fields: [penugasanPengajuId], references: [id], onDelete: Restrict)
+  penugasanPenerima PenugasanFakultatif @relation("FakultatifPenugasanPenerima", fields: [penugasanPenerimaId], references: [id], onDelete: Restrict)
+
+  @@index([pengajuId, status])
+  @@index([penerimaId, status])
+  @@index([penugasanPengajuId, status])
+  @@index([penugasanPenerimaId, status])
+  @@map("tukar_shift_fakultatif")
+}
+
+model FakultatifDispatch {
+  id      String @id @default(cuid())
+  shiftId String @unique
+
+  status  StatusDispatchFakultatif @default(READY)
+  pesan   String
+  payload Json
+
+  attempts          Int     @default(0)
+  providerMessageId String?
+  requestId         String?
+  error             String?
+
+  queuedAt DateTime?
+  sentAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shift ShiftFakultatif @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@index([status])
+  @@map("fakultatif_dispatch")
+}
+
+model AuditFakultatif {
+  id        String @id @default(cuid())
+  periodeId String
+  actorId   String
+
+  aksi       String
+  entityType String
+  entityId   String
+
+  alasan  String?
+  sebelum Json?
+  sesudah Json?
+
+  createdAt DateTime @default(now())
+
+  periode PeriodeFakultatif @relation(fields: [periodeId], references: [id], onDelete: Restrict)
+  actor   User              @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([periodeId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_fakultatif")
 }
