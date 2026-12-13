@@ -21,5 +21,5 @@ test("P4-12 final minute included",()=>assert.equal(pilihShiftScan(slots,"22:30"
 test("P4-13 after cutoff denied",()=>assert.equal(pilihShiftScan(slots,"22:31","22:30"),null));
 test("P4-14 period cutoff enforced",()=>assert.equal(pilihShiftScan(slots,"22:30","22:00"),null));
 test("P4-15 ambiguous slots fail closed",()=>assert.throws(()=>pilihShiftScan([pagi,pagi],"07:00","22:30"),/SHIFT_SCAN_AMBIGU/));
-test("P4-16 attendance threshold inclusive",()=>{assert.equal(statusScanShift("07:00","07:00"),"HADIR");assert.equal(statusScanShift("07:01","07:00"),"TERLAMBAT");});
+test("P4-16 valid scans are always HADIR, including after monitoring",()=>{for (const jam of ["06:30","07:00","07:01","10:59","11:00","15:59","19:30","20:01","22:30"]) {assert.ok(pilihShiftScan(slots,jam,"22:30"));assert.equal(statusScanShift(),"HADIR");}});
 test("P4-17 target statuses",()=>{assert.equal(statusTargetShift("HADIR","SAKIT","23:00","22:30"),"HADIR");assert.equal(statusTargetShift(null,"SAKIT","07:00","11:00"),"SAKIT");assert.equal(statusTargetShift(null,"IZIN","07:00","11:00"),"IZIN");assert.equal(statusTargetShift(null,null,"11:00","11:00"),"ALPHA");assert.equal(statusTargetShift(null,null,"22:30","22:30"),"BELUM");assert.equal(statusTargetShift(null,null,"22:31","22:30"),"ALPHA");});
