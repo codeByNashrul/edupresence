@@ -1,0 +1,25 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { jalurAbsensi, pilihShiftScan, statusScanShift, statusTargetShift } from "../../src/lib/fakultatif/attendance-rules";
+
+const pagi = {id: "pagi", jamBukaScan:"06:30",jamTutupScan:"11:00",jamBatasHadir:"07:00"};
+const siang = {id: "siang", jamBukaScan:"11:00",jamTutupScan:"16:00",jamBatasHadir:"11:30"};
+const malam = {id: "malam", jamBukaScan:"19:30",jamTutupScan:"22:30",jamBatasHadir:"20:00"};
+const slots = [pagi,siang,malam];
+test("P4-01 regular unchanged",()=>assert.equal(jalurAbsensi("REGULER",true,["GURU"],1),"REGULER"));
+test("P4-02 assigned guru",()=>assert.equal(jalurAbsensi("FAKULTATIF",true,["GURU"],1),"SHIFT"));
+test("P4-03 unassigned guru",()=>assert.equal(jalurAbsensi("FAKULTATIF",true,["GURU"],0),"TANPA_SHIFT"));
+test("P4-04 staff remains regular",()=>assert.equal(jalurAbsensi("FAKULTATIF",true,["STAFF"],0),"STAFF"));
+test("P4-05 dual role assigned",()=>assert.equal(jalurAbsensi("FAKULTATIF",true,["STAFF","GURU"],2),"SHIFT"));
+test("P4-06 dual role unassigned",()=>assert.equal(jalurAbsensi("FAKULTATIF",true,["GURU","STAFF"],0),"STAFF"));
+test("P4-07 inactive denied",()=>assert.equal(jalurAbsensi("FAKULTATIF",false,["GURU"],1),"DITOLAK"));
+test("P4-08 other role denied",()=>assert.equal(jalurAbsensi("FAKULTATIF",true,["ORTU"],0),"DITOLAK"));
+test("P4-09 opening inclusive",()=>assert.equal(pilihShiftScan(slots,"06:30","22:30"),pagi));
+test("P4-10 adjacent shift boundary",()=>assert.equal(pilihShiftScan(slots,"11:00","22:30"),siang));
+test("P4-11 gap denied",()=>assert.equal(pilihShiftScan(slots,"16:00","22:30"),null));
+test("P4-12 final minute included",()=>assert.equal(pilihShiftScan(slots,"22:30","22:30"),malam));
+test("P4-13 after cutoff denied",()=>assert.equal(pilihShiftScan(slots,"22:31","22:30"),null));
+test("P4-14 period cutoff enforced",()=>assert.equal(pilihShiftScan(slots,"22:30","22:00"),null));
+test("P4-15 ambiguous slots fail closed",()=>assert.throws(()=>pilihShiftScan([pagi,pagi],"07:00","22:30"),/SHIFT_SCAN_AMBIGU/));
+test("P4-16 attendance threshold inclusive",()=>{assert.equal(statusScanShift("07:00","07:00"),"HADIR");assert.equal(statusScanShift("07:01","07:00"),"TERLAMBAT");});
+test("P4-17 target statuses",()=>{assert.equal(statusTargetShift("HADIR","SAKIT","23:00","22:30"),"HADIR");assert.equal(statusTargetShift(null,"SAKIT","07:00","11:00"),"SAKIT");assert.equal(statusTargetShift(null,"IZIN","07:00","11:00"),"IZIN");assert.equal(statusTargetShift(null,null,"11:00","11:00"),"ALPHA");assert.equal(statusTargetShift(null,null,"22:30","22:30"),"BELUM");assert.equal(statusTargetShift(null,null,"22:31","22:30"),"ALPHA");});
