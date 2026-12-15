@@ -1,0 +1,13 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {dailyFakultatifStatus,statusForDate,summarizeDaily} from "../../src/lib/fakultatif/dashboard-rules";
+import {assertDualRoleDayChange} from "../../src/lib/fakultatif/dual-role-rules";
+const today=new Date("2026-12-16"),yesterday=new Date("2026-12-15"),tomorrow=new Date("2026-12-17");
+test("DASH-01 physical presence counts unique employee",()=>assert.equal(dailyFakultatifStatus(["HADIR","BELUM","ALPHA"]),"HADIR"));
+test("DASH-02 unscanned shift pending",()=>assert.equal(dailyFakultatifStatus(["ALPHA","BELUM"]),"BELUM"));
+test("DASH-03 all missed",()=>assert.equal(dailyFakultatifStatus(["ALPHA","ALPHA"]),"ALPHA"));
+test("DASH-04 leave and sick",()=>{assert.equal(dailyFakultatifStatus(["IZIN","IZIN"]),"IZIN");assert.equal(dailyFakultatifStatus(["SAKIT","SAKIT"]),"SAKIT");});
+test("DASH-05 future not alpha, history is final",()=>{assert.equal(statusForDate(null,null,tomorrow,today,"23:59","11:00"),"BELUM");assert.equal(statusForDate(null,null,yesterday,today,"06:00","11:00"),"ALPHA");});
+test("DASH-06 counts and empty denominator",()=>{const s=summarizeDaily(["HADIR","IZIN","BELUM","ALPHA"]);assert.equal(s.total,4);assert.equal(s.tercatat,3);assert.equal(s.persentaseStatusTercatat,75);assert.equal(s.persentaseKehadiranFisik,25);assert.equal(summarizeDaily([]).persentaseKehadiranFisik,0);});
+test("DASH-07 freeze dual role date changes",()=>{assert.throws(()=>assertDualRoleDayChange(today,today,true,true),/TERKUNCI/);assert.throws(()=>assertDualRoleDayChange(yesterday,today,true,true),/TERKUNCI/);assert.doesNotThrow(()=>assertDualRoleDayChange(tomorrow,today,true,true));});
+test("DASH-08 regular guru and same-day exchanges unaffected",()=>{assert.doesNotThrow(()=>assertDualRoleDayChange(today,today,false,true));assert.doesNotThrow(()=>assertDualRoleDayChange(today,today,true,false));});
