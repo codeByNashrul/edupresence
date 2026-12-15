@@ -9,6 +9,7 @@ import {
 } from "@/lib/monitoring-kbm";
 import { processMonitoringKbmDispatch } from "@/lib/monitoring-kbm-dispatch";
 import { prisma } from "@/lib/prisma";
+import { getModeOperasional } from "@/lib/fakultatif/periode";
 import { timeJakarta, todayJakarta } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -103,9 +104,10 @@ export async function GET(req: Request) {
       );
     }
 
+    const now = new Date();
     const tanggal = tanggalParam
       ? parseTanggalMonitoring(tanggalParam)
-      : todayJakarta();
+      : todayJakarta(now);
 
     if (!tanggal) {
       return NextResponse.json(
@@ -116,7 +118,7 @@ export async function GET(req: Request) {
       );
     }
 
-    const waktu = waktuParam?.trim() || timeJakarta();
+    const waktu = waktuParam?.trim() || timeJakarta(now);
 
     if (!isValidTime(waktu)) {
       return NextResponse.json(
@@ -127,6 +129,10 @@ export async function GET(req: Request) {
       );
     }
 
+    const mode = await getModeOperasional(tanggal);
+    if (mode.mode === "FAKULTATIF") {
+      return NextResponse.json({ok:true,action:"SKIP_FAKULTATIF",tanggal:formatTanggal(tanggal),waktu, message:"Monitoring KBM dijeda selama periode fakultatif."});
+    }
     const blocks = getBlokMonitoring(tanggal);
 
     if (blocks.length === 0) {
