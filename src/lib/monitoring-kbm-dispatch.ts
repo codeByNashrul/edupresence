@@ -1,9 +1,11 @@
 import { MonitoringKbmDispatchStatus } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { getModeOperasional } from "@/lib/fakultatif/periode";
 import { sendMonitoringKbmWhatsApp } from "@/lib/whatsapp";
 
 export type ProcessMonitoringDispatchResult =
+  | { action: "SKIP_FAKULTATIF"; dispatchId: string; status: MonitoringKbmDispatchStatus; attempts: number }
   | {
       action: "QUEUED";
       dispatchId: string;
@@ -29,6 +31,9 @@ function errorMessage(error: unknown) {
 export async function processMonitoringKbmDispatch(
   dispatchId: string,
 ): Promise<ProcessMonitoringDispatchResult> {
+  const candidate = await prisma.monitoringKbmDispatch.findUnique({where:{id:dispatchId},select:{id:true,tanggal:true,status:true,attempts:true}});
+  if (!candidate) throw new Error("Dispatch monitoring tidak ditemukan");
+  if ((await getModeOperasional(candidate.tanggal)).mode === "FAKULTATIF") return {action:"SKIP_FAKULTATIF",dispatchId,status:candidate.status,attempts:candidate.attempts};
   /*
    * Atomic claim.
    *
