@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {assertBulkAddition} from "../../src/lib/fakultatif/addition-rules";
+const today=new Date("2026-12-16"),future=new Date("2026-12-24"),past=new Date("2026-12-15");
+test("ADD-01 draft keeps previous behavior",()=>assert.equal(assertBulkAddition({status:"DRAFT"},today,today,undefined),undefined));
+test("ADD-02 published future with reason",()=>assert.equal(assertBulkAddition({status:"PUBLISHED"},future,today,"  Tambahan jadwal  "),"Tambahan jadwal"));
+test("ADD-03 reason required",()=>assert.throws(()=>assertBulkAddition({status:"PUBLISHED"},future,today,undefined),/ALASAN_PERUBAHAN_WAJIB_DIISI/));
+test("ADD-04 same day denied",()=>assert.throws(()=>assertBulkAddition({status:"PUBLISHED"},today,today,"test"),/TAMBAHAN_HARUS_TANGGAL_MENDATANG/));
+test("ADD-05 past denied",()=>assert.throws(()=>assertBulkAddition({status:"PUBLISHED"},past,today,"test"),/TAMBAHAN_HARUS_TANGGAL_MENDATANG/));
+test("ADD-06 cancelled denied",()=>assert.throws(()=>assertBulkAddition({status:"DIBATALKAN"},future,today,"test"),/PERIODE_BUKAN_DRAFT/));
