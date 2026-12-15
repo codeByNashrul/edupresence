@@ -800,7 +800,7 @@ function AbsensiCard({
   title: string;
   target: TargetAbsensi | undefined;
   icon: React.ElementType;
-  href: string;
+  href?: string;
 }) {
   const statusConfig: Record<
     string,
@@ -868,11 +868,9 @@ function AbsensiCard({
   const st = statusConfig[target?.status ?? "BELUM"] ?? statusConfig.BELUM;
   const StatusIcon = st.statusIcon;
 
-  return (
-    <Link
-      href={href}
-      className={`group relative overflow-hidden rounded-2xl p-5 text-white shadow-lg ${st.gradient} transition hover:scale-[1.02] hover:shadow-xl`}
-    >
+  const className = `group relative overflow-hidden rounded-2xl p-5 text-white shadow-lg ${st.gradient} transition hover:scale-[1.02] hover:shadow-xl`;
+  const content = <>
+
       <div className="absolute -right-3 -top-3 opacity-20">
         <Icon size={72} strokeWidth={1.5} />
       </div>
@@ -904,12 +902,13 @@ function AbsensiCard({
             className={`text-xs mt-1 font-medium flex items-center gap-1.5 ${st.accent}`}
           >
             <ArrowRight size={12} />
-            {target?.status === "BELUM" || !target ? "Tap untuk scan" : st.label}
+            {href && (target?.status === "BELUM" || !target) ? "Tap untuk scan" : st.label}
           </p>
         )}
       </div>
-    </Link>
-  );
+    </>;
+  return href ? <Link href={href} className={className}>{content}</Link> : <div className={className}>{content}</div>;
+
 }
 
 export default function DashboardPage() {
@@ -1900,7 +1899,7 @@ export default function DashboardPage() {
       {efShift && (
         <section className="space-y-3">
           <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{data.namaPeriodeFakultatif} · Kehadiran per shift</p>
-          <div className="grid gap-4 sm:grid-cols-2">{efTargets.map(t=><AbsensiCard key={t.id} title={t.label} target={t} icon={Clock} href="/scan"/>)}</div>
+          <div className="grid gap-4 sm:grid-cols-2">{efTargets.map(t=><AbsensiCard key={t.id} title={t.label} target={t} icon={Clock} href={isToday && data.tanggalDashboard === selectedDate && t.status === "BELUM" ? "/scan" : undefined}/>)}</div>
         </section>
       )}
       {efTanpaShift && <p className="rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700">Tidak ada penugasan fakultatif pada tanggal ini.</p>}
