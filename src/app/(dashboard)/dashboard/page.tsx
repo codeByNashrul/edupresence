@@ -75,6 +75,11 @@ interface KehadiranPegawaiSummary {
 }
 
 interface DashboardData {
+  modeOperasional?: "FAKULTATIF";
+  namaPeriodeFakultatif?: string;
+  tanggalDashboard?: string;
+  jalurKehadiran?: "SHIFT" | "STAFF" | "TANPA_SHIFT" | "MANAJEMEN";
+  fakultatifTargets?: (TargetAbsensi & {id:string})[];
   totalGuru: number;
   totalStaff: number;
   totalSiswa: number;
@@ -882,6 +887,7 @@ function AbsensiCard({
           <StatusIcon size={20} />
           <p className="text-2xl font-bold tracking-tight">{st.label}</p>
         </div>
+        {target?.tipe === "FAKULTATIF" && <p className={`text-xs mt-1 ${st.accent}`}>{target.detail}</p>}
         {target?.waktuScan ? (
           <p
             className={`text-xs mt-1 font-medium flex items-center gap-1 ${st.accent}`}
@@ -898,7 +904,7 @@ function AbsensiCard({
             className={`text-xs mt-1 font-medium flex items-center gap-1.5 ${st.accent}`}
           >
             <ArrowRight size={12} />
-            Tap untuk scan
+            {target?.status === "BELUM" || !target ? "Tap untuk scan" : st.label}
           </p>
         )}
       </div>
@@ -1258,6 +1264,11 @@ export default function DashboardPage() {
     );
   }
 
+  const isFakultatif = data.modeOperasional === "FAKULTATIF";
+  const efTargets = data.fakultatifTargets ?? [];
+  const efShift = isFakultatif && data.jalurKehadiran === "SHIFT";
+  const efTanpaShift = isFakultatif && data.jalurKehadiran === "TANPA_SHIFT";
+  const efStaff = isFakultatif && data.jalurKehadiran === "STAFF";
   const jadwalDashboard = Array.isArray(data.jadwal) ? data.jadwal : [];
   const jadwalPerKelas = jadwalDashboard.reduce(
     (acc, item) => {
@@ -1472,18 +1483,18 @@ export default function DashboardPage() {
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
             <StatCard
-              label="Total Guru"
+              label={isFakultatif ? "Guru Bertugas" : "Total Guru"}
               value={data.totalGuru ?? 0}
-              sub="Tenaga pengajar aktif"
+              sub={isFakultatif ? "Pendamping unik hari ini" : "Tenaga pengajar aktif"}
               icon={GraduationCap}
               gradient="bg-gradient-to-br from-indigo-500 to-indigo-700 shadow-indigo-500/25"
               accent="text-indigo-200"
               href="/guru"
             />
             <StatCard
-              label="Total Staff"
+              label={isFakultatif ? "Staf Bertugas" : "Total Staff"}
               value={data.totalStaff ?? 0}
-              sub="Tenaga kependidikan"
+              sub={isFakultatif ? "Kehadiran reguler hari ini" : "Tenaga kependidikan"}
               icon={Briefcase}
               gradient="bg-gradient-to-br from-violet-500 to-purple-700 shadow-violet-500/25"
               accent="text-violet-200"
@@ -1591,10 +1602,10 @@ export default function DashboardPage() {
           <div className="grid lg:grid-cols-3 gap-4 mb-6">
             <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 shadow-sm">
               <h2 className="font-bold text-gray-900 dark:text-gray-100 mb-1">
-                Komposisi Sekolah
+                {isFakultatif ? "Komposisi Kehadiran Hari Ini" : "Komposisi Sekolah"}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-                Guru, staff & siswa aktif
+                {isFakultatif ? "Pendamping, staf reguler & siswa" : "Guru, staff & siswa aktif"}
               </p>
               <div className="h-[240px] relative">
                 <ResponsiveContainer width="100%" height="100%">
@@ -1647,7 +1658,7 @@ export default function DashboardPage() {
                 Grafik Kehadiran
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-                Guru, staff & siswa — {formatTanggalPanjang(selectedDate)}{" "}
+                {isFakultatif ? "Pendamping unik (minimal satu scan untuk hadir fisik), staf & siswa" : "Guru, staff & siswa"} — {formatTanggalPanjang(selectedDate)}{" "}
               </p>
               <div className="h-[240px]">
                 <ResponsiveContainer width="100%" height="100%">
@@ -1719,7 +1730,7 @@ export default function DashboardPage() {
             <div className="px-5 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-gradient-to-r from-violet-50 to-transparent dark:from-violet-950/20">
               <h2 className="font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                 <Clock size={18} className="text-violet-600" />
-                {isToday
+                {isFakultatif ? `Pendampingan · ${data.namaPeriodeFakultatif}` : isToday
                   ? "Jadwal Hari Ini"
                   : `Jadwal ${formatTanggalPanjang(selectedDate)}`}
               </h2>
@@ -1745,7 +1756,7 @@ export default function DashboardPage() {
                     <div className="flex items-center justify-between gap-3 px-5 py-3 bg-gray-100 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
                       <h3 className="font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                         <GraduationCap size={17} className="text-violet-600" />
-                        Kelas {kelas}
+                        {isFakultatif ? "Shift " : "Kelas "}{kelas}
                       </h3>
                       <span className="text-xs font-semibold text-violet-700 dark:text-violet-300 bg-violet-100 dark:bg-violet-950/50 px-2.5 py-1 rounded-full">
                         {jadwal.length} jadwal
@@ -1873,7 +1884,7 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {canScanAbsensi && isToday && !sedangTidakMasuk && (
+          {canScanAbsensi && isToday && !sedangTidakMasuk && !efTanpaShift && (!efShift || efTargets.some(t=>t.status==="BELUM")) && (
             <Link
               href="/scan"
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-2.5 font-semibold text-indigo-700 shadow-lg transition hover:bg-indigo-50"
@@ -1886,7 +1897,14 @@ export default function DashboardPage() {
       </div>
 
       {/* Absensi berangkat dan pulang */}
-      {canScanAbsensi && isToday && (
+      {efShift && (
+        <section className="space-y-3">
+          <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{data.namaPeriodeFakultatif} · Kehadiran per shift</p>
+          <div className="grid gap-4 sm:grid-cols-2">{efTargets.map(t=><AbsensiCard key={t.id} title={t.label} target={t} icon={Clock} href="/scan"/>)}</div>
+        </section>
+      )}
+      {efTanpaShift && <p className="rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700">Tidak ada penugasan fakultatif pada tanggal ini.</p>}
+      {canScanAbsensi && isToday && (!isFakultatif || efStaff) && (
         <div className="grid gap-4 sm:grid-cols-2">
           <AbsensiCard
             title="Absen Berangkat"
@@ -1907,7 +1925,7 @@ export default function DashboardPage() {
       {(isGuru || isStaff) && showUpcomingEvents && <UpcomingEventsInline />}
 
       {/* Jadwal guru */}
-      {isGuru && (
+      {isGuru && !isFakultatif && (
         <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800">
           <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-gray-700">
             <div>
