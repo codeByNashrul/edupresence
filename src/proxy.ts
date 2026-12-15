@@ -22,6 +22,7 @@ const PUBLIC_PREFIXES = [
 
 const PUBLIC_EXACT_PATHS = new Set([
   "/api/cron/monitoring-kbm",
+  "/api/cron/monitoring-fakultatif",
   "/api/cron/rekap-kehadiran-staff",
   "/api/cron/rekap-kehadiran-staff/first-run",
 ]);

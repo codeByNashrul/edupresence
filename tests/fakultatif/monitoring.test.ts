@@ -1,0 +1,12 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {isDue,namaPendamping,reminderStatus,formatReminder} from "../../src/lib/fakultatif/monitoring-rules";
+test("MON-01 monitoring time and catch-up",()=>{assert.equal(isDue("06:59","07:00"),false);assert.equal(isDue("07:00","07:00"),true);assert.equal(isDue("07:04","07:00"),true);assert.equal(isDue("07:05","07:00"),false);});
+test("MON-02 attendance first",()=>assert.equal(reminderStatus("HADIR","SAKIT","07:00","11:00"),"HADIR"));
+test("MON-03 no late status",()=>assert.equal(reminderStatus("TERLAMBAT",null,"07:00","11:00"),"HADIR"));
+test("MON-04 approved leave",()=>{assert.equal(reminderStatus(null,"SAKIT","07:00","11:00"),"SAKIT");assert.equal(reminderStatus(null,"IZIN","07:00","11:00"),"IZIN");});
+test("MON-05 unscanned before close",()=>assert.equal(reminderStatus(null,null,"07:00","11:00"),"BELUM"));
+test("MON-06 after close",()=>{assert.equal(reminderStatus(null,null,"11:00","11:00"),"ALPHA");assert.equal(reminderStatus(null,null,"22:30","22:30"),"BELUM");});
+test("MON-07 honorific known only",()=>{assert.equal(namaPendamping("Ali","USTADZ"),"Ustadz Ali");assert.equal(namaPendamping("Fatimah","USTADZAH"),"Ustadzah Fatimah");assert.equal(namaPendamping("Ustadz Ali","USTADZ"),"Ustadz Ali");assert.equal(namaPendamping("Nama",null),"Nama");});
+test("MON-08 grouping by name",()=>{const pesan=formatReminder({periode:"EF",tanggal:"2026-12-16",shift:"Pagi",mulai:"06:30",selesai:"11:00",jam:"07:00",rows:[{nama:"Ustadz A",status:"HADIR"},{nama:"Ustadzah B",status:"IZIN"},{nama:"Ustadz C",status:"BELUM"}]});assert.match(pesan,/Sudah hadir/);assert.match(pesan,/Ustadzah B/);assert.match(pesan,/Belum melakukan absensi/);assert.match(pesan,/Ustadz C/);assert.doesNotMatch(pesan,/Terlambat/);});
+test("MON-09 no reminder when all excused or present",()=>{const pesan=formatReminder({periode:"EF",tanggal:"2026-12-16",shift:"Pagi",mulai:"06:30",selesai:"11:00",jam:"07:00",rows:[{nama:"A",status:"SAKIT"}]});assert.doesNotMatch(pesan,/segera scan/);});
