@@ -11,6 +11,8 @@ import {
   Users,
   Plus,
   RefreshCw,
+  ChevronDown,
+  CalendarPlus,
 } from "lucide-react";
 
 type Guru = {
@@ -99,6 +101,8 @@ const danger =
 
 const messages: Record<string, string> = {
   BULK_TANGGAL_SUDAH_TERISI: "Tanggal pilihan sudah memiliki shift. Pilih tanggal lain atau edit shift yang ada.",
+  TAMBAHAN_HARUS_TANGGAL_MENDATANG: "Jadwal tambahan hanya dapat dibuat sebelum hari penugasan dimulai.",
+  TAMBAHAN_KONFLIK_ABSENSI: "Terdapat absensi reguler yang sudah tercatat pada tanggal tersebut. Periksa data sebelum menambah jadwal.",
   BULK_LIMIT: "Maksimal 31 hari, 8 shift per hari, dan 2000 penugasan.",
   PUBLIKASI_BELUM_TERSEDIA: "Publikasi belum tersedia. Jadwal masih dapat dipersiapkan.",
   UNAUTHORIZED: "Sesi berakhir. Silakan login kembali.",
@@ -127,6 +131,12 @@ const messages: Record<string, string> = {
 
 function dateOnly(value: string) {
   return value.slice(0, 10);
+}
+
+function nextDate(value: string) {
+  const date = new Date(value + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
 }
 
 function formatDate(value: string) {
@@ -239,7 +249,7 @@ function Status({ value }: { value: string }) {
             : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")
       }
     >
-      {value}
+      {value === "PUBLISHED" ? "Dipublikasikan" : value === "DRAFT" ? "Draf" : value === "DIBATALKAN" ? "Dibatalkan" : value === "AKTIF" ? "Aktif" : value === "NONAKTIF" ? "Nonaktif" : value}
     </span>
   );
 }
@@ -469,6 +479,7 @@ export default function FakultatifClient({
   const [notice, setNotice] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState("");
+  const [additionOpen, setAdditionOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -497,6 +508,7 @@ export default function FakultatifClient({
     try {
       setView(await loadView(id));
       setDateFilter("");
+      setAdditionOpen(false);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Gagal memuat data.",
@@ -521,6 +533,7 @@ export default function FakultatifClient({
 
       setNotice(message);
       setCreateOpen(false);
+      setAdditionOpen(false);
 
       let nextId = selectedId ?? view?.selected?.id;
 
@@ -558,15 +571,33 @@ export default function FakultatifClient({
   const published = selected?.status === "PUBLISHED";
   const shifts = selected?.shifts ?? [];
 
-  const dates = Array.from(
-    new Set(shifts.map((shift) => dateOnly(shift.tanggal))),
-  ).sort();
-
-  const visibleShifts = shifts.filter(
-    (shift) =>
-      !dateFilter ||
-      dateOnly(shift.tanggal) === dateFilter,
-  );
+  const today = dateOnly(view?.mode.tanggal ?? "");
+  const first = selected ? dateOnly(selected.tanggalMulai) : "";
+  const last = selected ? dateOnly(selected.tanggalSelesai) : "";
+  const activeShifts = shifts.filter(s => s.aktif);
+  const counts = new Map<string, number>();
+  const occupied = new Set(shifts.map(s=>dateOnly(s.tanggal)));
+  for(const shift of activeShifts){
+    const date=dateOnly(shift.tanggal);
+    counts.set(date,(counts.get(date)??0)+1);
+  }
+  const totalDays = first && last ? Math.round((Date.parse(last)-Date.parse(first))/86400000)+1 : 0;
+  const emptyDays = Math.max(0,totalDays-counts.size);
+  const dates: string[] = [];
+  // Avoid unbounded calendar rendering for exceptionally long periods.
+  if(first && last && totalDays <= 366) {
+    for(let day=first;day<=last;day=nextDate(day))dates.push(day);
+  }
+  const defaultDate = today >= first && today <= last ? today : first;
+  const activeDate = dateFilter === "ALL" ? "ALL" : dateFilter >= first && dateFilter <= last && dateFilter ? dateFilter : defaultDate;
+  const earliestDate = today ? nextDate(today) : first;
+  let nextEmpty = earliestDate > first ? earliestDate : first;
+  while(nextEmpty && nextEmpty <= last && occupied.has(nextEmpty))nextEmpty=nextDate(nextEmpty);
+  const canAdd = Boolean(published && nextEmpty && nextEmpty <= last);
+  const visibleShifts = shifts.filter(s=>activeDate==="ALL" || dateOnly(s.tanggal)===activeDate).sort((a,b)=>a.tanggal.localeCompare(b.tanggal)||a.jamMulai.localeCompare(b.jamMulai));
+  const selectedEmpty = Boolean(activeDate && activeDate!=="ALL" && !occupied.has(activeDate));
+  const addDate = selectedEmpty && activeDate>=earliestDate ? activeDate : nextEmpty;
+  const selectDate = (date:string) => {setDateFilter(date);setAdditionOpen(false);};
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 pb-24">
@@ -619,7 +650,7 @@ export default function FakultatifClient({
           disabled={busy}
           className="min-w-0 space-y-5 disabled:opacity-70"
         >
-          <section className={panel}>
+          <section className={`${panel} flex flex-wrap items-center justify-between gap-4`}>
             <div className="flex items-center gap-3">
               <CalendarDays className="size-6 text-indigo-600" />
 
@@ -641,6 +672,10 @@ export default function FakultatifClient({
                     : ""}
                 </p>
               </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
+              <span className={view.mode.mode === "FAKULTATIF" ? "rounded-lg bg-slate-100 px-3 py-2 text-slate-600 dark:bg-slate-800 dark:text-slate-300" : "rounded-lg bg-emerald-50 px-3 py-2 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"}>KBM {view.mode.mode === "FAKULTATIF" ? "dijeda" : "reguler"}</span>
+              <span className="rounded-lg bg-slate-100 px-3 py-2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Staf tetap reguler*</span>
             </div>
           </section>
 
@@ -716,8 +751,11 @@ export default function FakultatifClient({
                 <Status value={selected.status} />
               </div>
 
-              <div className="my-5 grid grid-cols-3 gap-2">
+              <div className="my-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
+                  [
+                    "Hari terjadwal", counts.size + " / " + totalDays,
+                  ],
                   [
                     "Shift aktif",
                     shifts.filter((item) => item.aktif).length,
@@ -732,13 +770,13 @@ export default function FakultatifClient({
                         0,
                       ),
                   ],
-                  ["Batas scan", selected.batasAbsensi],
+                  ["Hari tanpa shift", emptyDays],
                 ].map(([label, value]) => (
                   <div
                     key={label}
                     className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800"
                   >
-                    <p className="text-xs text-slate-500">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
                       {label}
                     </p>
                     <p className="mt-1 text-xl font-semibold">
@@ -748,8 +786,14 @@ export default function FakultatifClient({
                 ))}
               </div>
 
+              <div className="rounded-lg border border-slate-200 p-3 text-sm leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                Batas scan {selected.batasAbsensi} WIB. {published ? (today < first ? "Periode akan aktif mulai " + formatDate(first) + "." : today <= last ? "Periode sedang berlangsung." : "Periode sudah berakhir.") : "Publikasikan setelah jadwal siap."}
+                {published && emptyDays > 0 && <> Hari tanpa shift tidak mewajibkan guru absen pendampingan; KBM tetap dijeda selama periode.</>}
+                <p className="mt-1 text-xs">*Staf mengikuti jalur reguler, kecuali guru dengan role ganda yang mendapat penugasan EF.</p>
+              </div>
+
               {draft && (
-                <details className="mb-4 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                <details className="mb-4 mt-4 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
                   <summary className="cursor-pointer text-sm font-medium">
                     Edit konfigurasi periode
                   </summary>
@@ -864,33 +908,47 @@ export default function FakultatifClient({
 
           {selected && (
             <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold">
-                  Pembagian shift
-                </h2>
-
-                <select
-                  className={`${inputClass} sm:w-auto`}
-                  value={dateFilter}
-                  onChange={(event) =>
-                    setDateFilter(event.target.value)
-                  }
-                >
-                  <option value="">Semua tanggal</option>
-
-                  {dates.map((date) => (
-                    <option key={date} value={date}>
-                      {formatDate(date)}
-                    </option>
-                  ))}
-                </select>
+              <div className={panel}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-semibold">Jadwal pendampingan</h2>
+                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Pilih tanggal untuk melihat pembagian shift dan pendamping.</p>
+                  </div>
+                  {canAdd && <button type="button" className={primary} onClick={()=>{setDateFilter(addDate);setAdditionOpen(true);}}><CalendarPlus className="size-4"/>Tambah jadwal</button>}
+                </div>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <input aria-label="Tanggal jadwal" type="date" min={first} max={last} value={activeDate==="ALL"?"":activeDate} className={`${inputClass} sm:w-auto`} onChange={e=>selectDate(e.target.value)}/>
+                  <button type="button" className={secondary} aria-pressed={activeDate==="ALL"} onClick={()=>selectDate("ALL")}>Semua tanggal</button>
+                  {today>=first&&today<=last&&<button type="button" className={secondary} onClick={()=>selectDate(today)}>Hari ini</button>}
+                </div>
+                {dates.length>0&&<div className="mt-4 flex gap-2 overflow-x-auto pb-2" aria-label="Pilihan tanggal">
+                  {dates.map(date=>{
+                    const count=counts.get(date)??0;
+                    const current=activeDate===date;
+                    const label=new Intl.DateTimeFormat("id-ID",{weekday:"short",timeZone:"UTC"}).format(new Date(date));
+                    return <button type="button" key={date} aria-pressed={current} onClick={()=>selectDate(date)} className={`min-w-[76px] shrink-0 rounded-xl border px-3 py-2 text-left transition ${current?"border-indigo-600 bg-indigo-600 text-white":"border-slate-200 bg-white hover:border-indigo-400 dark:border-slate-700 dark:bg-slate-900"}`}>
+                      <span className="block text-xs opacity-90">{label}</span>
+                      <span className="block text-lg font-semibold">{date.slice(8,10)}</span>
+                      <span className="block text-xs opacity-90">{count?count+" shift":"Kosong"}</span>
+                    </button>;
+                  })}
+                </div>}
+                <p className="mt-2 text-sm font-medium">{activeDate==="ALL"?"Semua tanggal":formatDate(activeDate)} · {visibleShifts.filter(s=>s.aktif).length} shift aktif</p>
               </div>
-
               {draft && (
                 <details className={panel}>
                   <summary className="cursor-pointer font-medium">Buat jadwal sekaligus / Import Excel</summary>
                   <div className="mt-4"><BulkForm key={selected.id} periode={selected} teachers={view.teachers} onSubmit={data => void mutate(() => api("/bulk", "POST", data), "Jadwal berhasil dibuat.")}/></div>
                 </details>
+              )}
+              {canAdd && additionOpen && (
+                <section className={panel}>
+                  <div className="mb-4 flex items-start justify-between gap-2">
+                    <div><h3 className="font-semibold">Tambahkan jadwal pada periode terpublikasi</h3><p className="mt-1 text-sm text-slate-500">Hanya tanggal kosong mendatang dalam periode ini. Semua shift tambahan wajib berisi pendamping.</p></div>
+                    <button type="button" className={secondary} onClick={()=>setAdditionOpen(false)}>Tutup</button>
+                  </div>
+                  <BulkForm key={selected.id+":"+addDate} periode={selected} teachers={view.teachers} published earliestDate={earliestDate} initialDate={addDate} onSubmit={data=>void mutate(()=>api("/bulk","POST",data),"Jadwal tambahan berhasil dipublikasikan.")}/>
+                </section>
               )}
               {draft && (
                 <details className={panel}>
@@ -918,10 +976,11 @@ export default function FakultatifClient({
               )}
 
               {visibleShifts.length === 0 && (
-                <div className={panel}>
-                  <p className="text-sm text-slate-500">
-                    Belum ada shift pada pilihan tanggal ini.
-                  </p>
+                <div className={`${panel} py-10 text-center`}>
+                  <CalendarDays className="mx-auto mb-3 size-8 text-slate-400"/>
+                  <h3 className="font-semibold">Tidak ada pendampingan terjadwal</h3>
+                  <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">{published ? "Guru tanpa penugasan tidak diwajibkan absen EF. Monitoring KBM tetap dijeda selama periode." : "Tambahkan jadwal manual atau impor roster Excel."}</p>
+                  {canAdd && !additionOpen && selectedEmpty && activeDate>=earliestDate && <button className={`${primary} mt-4`} type="button" onClick={()=>setAdditionOpen(true)}><Plus className="size-4"/>Tambah jadwal tanggal ini</button>}
                 </div>
               )}
 
@@ -943,7 +1002,7 @@ export default function FakultatifClient({
                     />
                   </div>
 
-                  <div className="my-4 flex items-center gap-2">
+                  <div className="my-3 flex items-center gap-2">
                     <Clock className="size-4 text-slate-500" />
 
                     <p className="text-lg font-semibold">
@@ -954,7 +1013,7 @@ export default function FakultatifClient({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/60 sm:gap-4">
                     {[
                       ["Buka scan", shift.jamBukaScan],
                       ["Tutup scan", shift.jamTutupScan],
@@ -962,27 +1021,28 @@ export default function FakultatifClient({
                     ].map(([label, value]) => (
                       <div key={label}>
                         <p className="text-xs text-slate-500">
-                          {label}
+                          {label === "Monitoring" ? "Reminder WA" : label}
                         </p>
-                        <p className="font-medium">{value}</p>
+                        <p className="mt-1 font-semibold tabular-nums">{value}</p>
                       </div>
                     ))}
                   </div>
 
-                  <div className="my-4 border-t border-slate-200 pt-4 dark:border-slate-700">
-                    <div className="flex items-center gap-2">
+                  <details className="group my-4 border-t border-slate-200 pt-4 dark:border-slate-700">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
                       <Users className="size-4 text-slate-500" />
 
                       <p className="text-sm font-medium">
-                        {shift.penugasan.length} pendamping
+                        {shift.penugasan.length} pendamping · Lihat daftar
                       </p>
-                    </div>
+                      <ChevronDown className="ml-auto size-4 transition group-open:rotate-180"/>
+                    </summary>
 
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 grid gap-1.5 sm:grid-cols-2">
                       {shift.penugasan.map((item) => (
                         <span
                           key={item.id}
-                          className="rounded-md bg-slate-100 px-2.5 py-1.5 text-xs dark:bg-slate-800"
+                          className="rounded-lg bg-slate-50 px-3 py-2 text-sm leading-relaxed dark:bg-slate-800"
                         >
                           {formatGuru({
                             id: item.userId,
@@ -993,7 +1053,7 @@ export default function FakultatifClient({
                         </span>
                       ))}
                     </div>
-                  </div>
+                  </details>
 
                   {(draft || published) &&
                     shift.aktif &&
