@@ -13,9 +13,12 @@ const field = "w-full min-w-0 rounded-lg border border-slate-300 bg-transparent 
 const btn = "rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50";
 const pattern = "(?:[01]?[0-9]|2[0-3])[:.][0-5][0-9]";
 
-export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: string; tanggalMulai: string; tanggalSelesai: string}; teachers: Guru[]; onSubmit: (data: unknown) => void}) {
-  const [from, setFrom] = useState(periode.tanggalMulai.slice(0, 10));
-  const [to, setTo] = useState(periode.tanggalSelesai.slice(0, 10));
+export default function BulkForm({periode, teachers, onSubmit, published = false, earliestDate, initialDate}: {periode: {id: string; tanggalMulai: string; tanggalSelesai: string}; teachers: Guru[]; onSubmit: (data: unknown) => void; published?: boolean; earliestDate?: string; initialDate?: string}) {
+  const minimum = earliestDate && earliestDate > periode.tanggalMulai.slice(0,10) ? earliestDate : periode.tanggalMulai.slice(0,10);
+  const [from, setFrom] = useState(initialDate || minimum);
+  const [to, setTo] = useState(initialDate || (published ? minimum : periode.tanggalSelesai.slice(0,10)));
+  const [reason, setReason] = useState("");
+  const [search, setSearch] = useState("");
   const [slots, setSlots] = useState<Template[]>(initial);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -65,20 +68,22 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
   return <form className="space-y-4" onSubmit={e => {
     e.preventDefault(); setError("");
     try {
+      if (published && !reason.trim()) throw new Error("Isi alasan penambahan jadwal.");
+      if (from < minimum || to > periode.tanggalSelesai.slice(0,10)) throw new Error("Pilih tanggal dalam rentang yang diperbolehkan.");
       if (reading || unresolved.length || !days || days > 31) throw new Error("Lengkapi tanggal dan seluruh pendamping.");
       const shifts = slots.map(s => {
         const userIds = ids(s);
         if (!userIds.length || userIds.some(id => !id) || new Set(userIds).size !== userIds.length) throw new Error(`Periksa pendamping shift ${s.nama}.`);
         return {nama: s.nama, jamMulai: normalizeTime(s.jamMulai), jamSelesai: normalizeTime(s.jamSelesai), userIds};
       });
-      if (!window.confirm(`Buat ${days * slots.length} shift dan ${days * total} penugasan pada ${from} sampai ${to}?${skipped.length ? `\n${skipped.length} nama dikecualikan sebagai staf: ${skipped.join(", ")}.` : ""}`)) return;
-      onSubmit({periodeId: periode.id, tanggalMulai: from, tanggalSelesai: to, shifts});
+      if (!window.confirm(`${published ? "Tambahkan langsung" : "Buat"} ${days * slots.length} shift dan ${days * total} penugasan pada ${from} sampai ${to}?${skipped.length ? `\n${skipped.length} nama dikecualikan sebagai staf: ${skipped.join(", ")}.` : ""}`)) return;
+      onSubmit({periodeId: periode.id, tanggalMulai: from, tanggalSelesai: to, shifts, ...(published ? {alasan: reason.trim()} : {})});
     } catch (e) {setError(e instanceof Error ? e.message : "Jadwal tidak valid.");}
   }}>
-    <p className="text-sm text-slate-500">Pilih tanggal yang belum memiliki shift. Jadwal akan dibuat sebagai draft, bukan langsung dipublikasikan.</p>
+    <p className="text-sm text-slate-500">{published ? "Pilih tanggal kosong yang belum dimulai. Jadwal tambahan langsung aktif setelah disimpan; jadwal sebelumnya tidak berubah." : "Pilih tanggal yang belum memiliki shift. Jadwal dibuat sebagai draft."}</p>
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-sm">Tanggal mulai<input className={field} type="date" required min={periode.tanggalMulai.slice(0,10)} max={periode.tanggalSelesai.slice(0,10)} value={from} onChange={e=>setFrom(e.target.value)}/></label>
-      <label className="text-sm">Tanggal selesai<input className={field} type="date" required min={from} max={periode.tanggalSelesai.slice(0,10)} value={to} onChange={e=>setTo(e.target.value)}/></label>
+      <label className="text-sm">Tanggal mulai<input className={field} type="date" required min={minimum} max={periode.tanggalSelesai.slice(0,10)} value={from} onChange={e=>setFrom(e.target.value)}/></label>
+      <label className="text-sm">Tanggal selesai<input className={field} type="date" required min={from || minimum} max={periode.tanggalSelesai.slice(0,10)} value={to} onChange={e=>setTo(e.target.value)}/></label>
     </div>
     <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <label className="block text-sm font-medium">Import roster Excel (opsional)<input type="file" accept=".xlsx" disabled={reading} className="mt-2 block w-full text-sm" onChange={e=>{const file=e.target.files?.[0]; if(file) void importFile(file); e.target.value="";}}/></label>
@@ -91,14 +96,16 @@ export default function BulkForm({periode, teachers, onSubmit}: {periode: {id: s
       <p className="my-2 text-xs text-slate-500">Nama bertanda * tetap ditampilkan; arti tanda tersebut perlu diperiksa pada jadwal asli. Tidak ada pencocokan fuzzy otomatis. Pilih Lewati (staf) hanya untuk nama yang sudah dipastikan mengikuti kehadiran harian staf.</p>
       <div className="max-h-96 space-y-2 overflow-auto">{names.map(n=><label key={n} className="block text-xs">{n}<select className={field} value={excluded.includes(n) ? "__SKIP_STAFF__" : matchedId(n)} onChange={e=>{const value=e.target.value; if(value==="__SKIP_STAFF__"){setExcluded(old=>[...old.filter(name=>name!==n),n]);setMapping(old=>({...old,[n]:""}));}else{setExcluded(old=>old.filter(name=>name!==n));setMapping(old=>({...old,[n]:value}));}}}><option value="">Pilih guru</option><option value="__SKIP_STAFF__">Lewati (staf — kehadiran harian)</option>{teachers.map(g=><option key={g.id} value={g.id}>{g.nama}</option>)}</select></label>)}</div>
     </details>}
+    {!filename && <label className="block text-sm font-medium">Cari pendamping<input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Ketik nama guru..." className={field}/></label>}
     {slots.map((s,i)=><div key={i} className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex items-center gap-2"><label className="flex-1 text-sm">Nama shift<input className={field} required maxLength={100} value={s.nama} onChange={e=>update(i,{nama:e.target.value})}/></label>{!filename && slots.length>1 && <button type="button" className="text-xs text-red-600" onClick={()=>setSlots(old=>old.filter((_,j)=>i!==j))}>Hapus</button>}</div>
       <div className="grid grid-cols-2 gap-3"><label className="text-sm">Jam mulai<input className={field} required pattern={pattern} placeholder="06:30" value={s.jamMulai} onChange={e=>update(i,{jamMulai:e.target.value})}/></label><label className="text-sm">Jam selesai<input className={field} required pattern={pattern} placeholder="11:00" value={s.jamSelesai} onChange={e=>update(i,{jamSelesai:e.target.value})}/></label></div>
-      {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length} guru cocok · {s.names.filter(n=>excluded.includes(n)).length} staf dilewati</summary><p className="text-xs text-slate-500">{s.names.map(n=>excluded.includes(n)?`${n} (dilewati)`:n).join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 max-h-56 space-y-2 overflow-auto">{teachers.map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}</label>)}</div></details>}
+      {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length} guru cocok · {s.names.filter(n=>excluded.includes(n)).length} staf dilewati</summary><p className="text-xs text-slate-500">{s.names.map(n=>excluded.includes(n)?`${n} (dilewati)`:n).join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 grid max-h-56 gap-1 overflow-auto sm:grid-cols-2">{teachers.filter(g=>g.nama.toLowerCase().includes(search.toLowerCase())).map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}</label>)}</div></details>}
     </div>)}
     {!filename && slots.length<8 && <button type="button" className="text-sm font-medium text-indigo-600" onClick={()=>setSlots(old=>[...old,{nama:"",jamMulai:"",jamSelesai:"",userIds:[]}])}>+ Tambah shift</button>}
-    <p className="text-sm font-medium">{days} hari · {days*slots.length} shift · {days*total} penugasan</p>
+    {published && <label className="block text-sm font-medium">Alasan penambahan (wajib)<textarea className={field} rows={2} required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Contoh: Penambahan pendampingan santri"/></label>}
+    <p className="rounded-lg bg-slate-50 p-3 text-sm font-medium dark:bg-slate-800">{days} hari · {days*slots.length} shift · {days*total} penugasan</p>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-    <button type="submit" disabled={reading || unresolved.length>0} className={btn}>Terapkan jadwal</button>
+    <button type="submit" disabled={reading || unresolved.length>0} className={btn}>{published ? "Simpan jadwal tambahan" : "Terapkan jadwal"}</button>
   </form>;
 }
