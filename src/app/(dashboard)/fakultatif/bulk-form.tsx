@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { deriveShiftTimes, normalizeTime, rosterKey } from "@/lib/fakultatif/bulk-rules";
+import { deriveShiftTimes, rosterKey } from "@/lib/fakultatif/bulk-rules";
 
 type Guru = {id: string; nama: string};
 type Template = {nama: string; jamMulai: string; jamSelesai: string; jamMonitoring?: string; userIds: string[]; names?: string[]};
