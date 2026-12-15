@@ -117,6 +117,7 @@ const messages: Record<string, string> = {
   PENUGASAN_MEMILIKI_RIWAYAT: "Penugasan sudah memiliki riwayat.",
   ALASAN_PERUBAHAN_WAJIB_DIISI: "Alasan perubahan wajib diisi.",
   JENDELA_SCAN_TIDAK_VALID: "Urutan waktu scan tidak valid.",
+  JALUR_KEHADIRAN_STAF_TERKUNCI: "Perubahan pendamping role ganda hanya dapat dilakukan sebelum hari penugasan.",
   JAM_MONITORING_TIDAK_VALID: "Waktu monitoring tidak valid.",
   DATA_DUPLIKAT: "Data dengan konfigurasi tersebut sudah tersedia.",
   KONFLIK_TRANSAKSI_COBA_LAGI: "Data berubah. Muat ulang sebelum mencoba kembali.",

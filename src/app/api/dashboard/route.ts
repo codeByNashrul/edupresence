@@ -9,6 +9,8 @@ import {
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { getJadwalEfektif } from "@/lib/jadwal-efektif";
+import { getFakultatifDashboard } from "@/lib/fakultatif/dashboard";
+import { FakultatifError } from "@/lib/fakultatif/periode-rules";
 
 function getTanggalJakartaSekarang() {
   return new Intl.DateTimeFormat("sv-SE", {
@@ -146,6 +148,8 @@ export async function GET(req: Request) {
       );
     }
 
+    const fakultatif = await getFakultatifDashboard(session.user.id,tanggal);
+    if (fakultatif) return NextResponse.json(fakultatif,{headers:{"Cache-Control":"no-store"}});
     const hariIni = getHariMinggu(tanggal);
 
     const { tahunAjaran, semester } = getPeriodeAkademik(tanggal);
@@ -692,6 +696,7 @@ export async function GET(req: Request) {
       jadwal: jadwalDenganStatus,
     });
   } catch (error) {
+    if(error instanceof FakultatifError)return NextResponse.json({error:error.code},{status:error.statusCode});
     console.error("DASHBOARD_ERROR:", error);
 
     return NextResponse.json({ error: "Server error" }, { status: 500 });

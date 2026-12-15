@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { todayJakarta, timeJakarta } from "@/lib/time";
+import { assertDualRoleDayChange } from "./dual-role-rules";
 
 import {
   FakultatifError,
@@ -321,6 +322,11 @@ export async function aturPenugasanFakultatif(
     const dihapus = shift.penugasan.filter(
       (item) => !baruSet.has(item.userId),
     );
+
+    if(published && (ditambahkan.length || dihapus.length)){
+      const dual=await tx.user.count({where:{id:{in:[...ditambahkan,...dihapus.map(p=>p.userId)]},OR:[{role:"STAFF"},{rolesTambahan:{has:"STAFF"}}]}});
+      assertDualRoleDayChange(shift.tanggal,todayJakarta(),dual>0,true);
+    }
 
     if (dihapus.length > 0) {
       const terkunci =
