@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { todayJakarta,timeJakarta } from "@/lib/time";
 import { FakultatifError } from "./periode-rules";
 import { wajibId,wajibTeks } from "./api-rules";
+import { assertDualRoleDayChange } from "./dual-role-rules";
 import { assertSwapPair,assertSwapVersions,assertSwapConflicts,assertSwapAction,type SwapAssignment } from "./swap-rules";
 
 type Tx=Prisma.TransactionClient;
@@ -29,6 +30,10 @@ async function checkDestination(tx:Tx,a:SwapAssignment,b:SwapAssignment){
   if(izin) throw new FakultatifError("TUKAR_TUJUAN_MEMILIKI_IZIN",409);
   // On a day already in progress, avoid changing a dual-role user's attendance path after a regular scan.
   if(a.shift.tanggal.getTime()!==b.shift.tanggal.getTime()){
+    const dual=await tx.user.count({where:{id:{in:[a.userId,b.userId]},OR:[{role:"STAFF"},{rolesTambahan:{has:"STAFF"}}]}});
+    const today=todayJakarta();
+    assertDualRoleDayChange(a.shift.tanggal,today,dual>0,true);
+    assertDualRoleDayChange(b.shift.tanggal,today,dual>0,true);
     const regular=await tx.absensi.findFirst({where:{userId:{in:[a.userId,b.userId]},tanggal:{in:[a.shift.tanggal,b.shift.tanggal]},tipe:{in:["BERANGKAT","PULANG"]},user:{OR:[{role:"STAFF"},{rolesTambahan:{has:"STAFF"}}]}},select:{id:true}});
     if(regular) throw new FakultatifError("TUKAR_KEHADIRAN_STAF_SUDAH_TERCATAT",409);
   }
