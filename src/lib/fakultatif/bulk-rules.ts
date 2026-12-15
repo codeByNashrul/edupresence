@@ -9,7 +9,7 @@ export function normalizeTime(value: unknown): string {
   return `${m[1].padStart(2, "0")}:${m[2]}`;
 }
 
-export function deriveShiftTimes(start: unknown, end: unknown) {
+export function deriveShiftTimes(start: unknown, end: unknown, monitoring?: unknown) {
   const jamMulai = normalizeTime(start);
   const jamSelesai = normalizeTime(end);
   const minutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
@@ -17,7 +17,9 @@ export function deriveShiftTimes(start: unknown, end: unknown) {
   if (b <= a) throw new FakultatifError("URUTAN_JAM_SHIFT_TIDAK_VALID");
   const cutoff = Math.min(a + 30, b - 1);
   const jamBatasHadir = `${String(Math.floor(cutoff / 60)).padStart(2, "0")}:${String(cutoff % 60).padStart(2, "0")}`;
-  return { jamMulai, jamSelesai, jamBukaScan: jamMulai, jamBatasHadir, jamTutupScan: jamSelesai, jamMonitoring: jamBatasHadir };
+  const jamMonitoring = monitoring === undefined ? jamBatasHadir : normalizeTime(monitoring);
+  if (jamMonitoring < jamBatasHadir || jamMonitoring > jamSelesai) throw new FakultatifError("JAM_MONITORING_TIDAK_VALID");
+  return { jamMulai, jamSelesai, jamBukaScan: jamMulai, jamBatasHadir, jamTutupScan: jamSelesai, jamMonitoring };
 }
 
 export function rosterKey(name: string) {
@@ -34,7 +36,7 @@ export function buildBulk(input: Record<string, unknown>, periode: PeriodeMode) 
     const s = raw as Record<string, unknown>;
     const userIds = validasiDaftarGuru(s.userIds);
     if (!userIds.length) throw new FakultatifError("SHIFT_BELUM_MEMILIKI_GURU");
-    const times = deriveShiftTimes(s.jamMulai, s.jamSelesai);
+    const times = deriveShiftTimes(s.jamMulai, s.jamSelesai, s.jamMonitoring);
     const shift = validasiShift({ nama: s.nama, tanggal: from.toISOString().slice(0, 10), ...times }, periode);
     return { ...shift, userIds };
   });

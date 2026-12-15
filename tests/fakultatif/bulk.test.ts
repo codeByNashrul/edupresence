@@ -14,3 +14,8 @@ test("BULK-05 Reject outside period",()=>assert.throws(()=>buildBulk({...input,t
 test("BULK-06 Reject empty roster",()=>assert.throws(()=>buildBulk({...input,shifts:[{...shifts[0],userIds:[]}]},periode),/SHIFT_BELUM_MEMILIKI_GURU/));
 test("BULK-07 Reject invalid clock",()=>assert.throws(()=>normalizeTime("06:75"),/FORMAT_JAM_TIDAK_VALID/));
 test("BULK-08 Normalize title only",()=>assert.equal(rosterKey("Ustadz Ahmad, S.T.*"),"ahmad"));
+
+test("BULK-09 Custom monitoring preserves attendance window",()=>assert.deepEqual(deriveShiftTimes("06:30","11:00","07.15"),{jamMulai:"06:30",jamSelesai:"11:00",jamBukaScan:"06:30",jamBatasHadir:"07:00",jamTutupScan:"11:00",jamMonitoring:"07:15"}));
+test("BULK-10 Monitoring override propagated to all dates in draft and published",()=>{for(const status of ["DRAFT","PUBLISHED"] as const){const p=buildBulk({...input,shifts:[{...shifts[0],jamMonitoring:"07:15"},...shifts.slice(1)]},{...periode,status});assert.equal(p.shifts.filter(s=>s.nama==="Pagi"&&s.jamMonitoring==="07:15").length,8);assert.equal(p.shifts.filter(s=>s.nama==="Siang"&&s.jamMonitoring==="11:30").length,8);assert.equal(p.shifts.filter(s=>s.nama==="Malam"&&s.jamMonitoring==="20:00").length,8);}});
+test("BULK-11 Reject invalid monitoring boundaries",()=>{for(const jamMonitoring of ["06:59","11:01"])assert.throws(()=>buildBulk({...input,shifts:[{...shifts[0],jamMonitoring}]},periode),/JAM_MONITORING_TIDAK_VALID/);});
+test("BULK-12 Reject invalid monitoring input",()=>{for(const jamMonitoring of ["",null,123,"07:75"])assert.throws(()=>buildBulk({...input,shifts:[{...shifts[0],jamMonitoring}]},periode),/FORMAT_JAM_TIDAK_VALID/);});

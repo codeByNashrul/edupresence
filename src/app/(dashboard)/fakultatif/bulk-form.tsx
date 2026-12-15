@@ -3,7 +3,7 @@ import { useState } from "react";
 import { deriveShiftTimes, normalizeTime, rosterKey } from "@/lib/fakultatif/bulk-rules";
 
 type Guru = {id: string; nama: string};
-type Template = {nama: string; jamMulai: string; jamSelesai: string; userIds: string[]; names?: string[]};
+type Template = {nama: string; jamMulai: string; jamSelesai: string; jamMonitoring?: string; userIds: string[]; names?: string[]};
 const initial = (): Template[] => [
   {nama: "Pagi", jamMulai: "06:30", jamSelesai: "11:00", userIds: []},
   {nama: "Siang", jamMulai: "11:00", jamSelesai: "16:00", userIds: []},
@@ -12,6 +12,10 @@ const initial = (): Template[] => [
 const field = "w-full min-w-0 rounded-lg border border-slate-300 bg-transparent px-3 py-2 text-sm dark:border-slate-700";
 const btn = "rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50";
 const pattern = "(?:[01]?[0-9]|2[0-3])[:.][0-5][0-9]";
+function defaultReminder(s: Template): string {
+  try { return deriveShiftTimes(s.jamMulai, s.jamSelesai).jamMonitoring; }
+  catch { return ""; }
+}
 
 export default function BulkForm({periode, teachers, onSubmit, published = false, earliestDate, initialDate}: {periode: {id: string; tanggalMulai: string; tanggalSelesai: string}; teachers: Guru[]; onSubmit: (data: unknown) => void; published?: boolean; earliestDate?: string; initialDate?: string}) {
   const minimum = earliestDate && earliestDate > periode.tanggalMulai.slice(0,10) ? earliestDate : periode.tanggalMulai.slice(0,10);
@@ -74,7 +78,8 @@ export default function BulkForm({periode, teachers, onSubmit, published = false
       const shifts = slots.map(s => {
         const userIds = ids(s);
         if (!userIds.length || userIds.some(id => !id) || new Set(userIds).size !== userIds.length) throw new Error(`Periksa pendamping shift ${s.nama}.`);
-        return {nama: s.nama, jamMulai: normalizeTime(s.jamMulai), jamSelesai: normalizeTime(s.jamSelesai), userIds};
+        const times = deriveShiftTimes(s.jamMulai, s.jamSelesai, s.jamMonitoring || undefined);
+        return {nama: s.nama, jamMulai: times.jamMulai, jamSelesai: times.jamSelesai, jamMonitoring: times.jamMonitoring, userIds};
       });
       if (!window.confirm(`${published ? "Tambahkan langsung" : "Buat"} ${days * slots.length} shift dan ${days * total} penugasan pada ${from} sampai ${to}?${skipped.length ? `\n${skipped.length} nama dikecualikan sebagai staf: ${skipped.join(", ")}.` : ""}`)) return;
       onSubmit({periodeId: periode.id, tanggalMulai: from, tanggalSelesai: to, shifts, ...(published ? {alasan: reason.trim()} : {})});
@@ -87,7 +92,7 @@ export default function BulkForm({periode, teachers, onSubmit, published = false
     </div>
     <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <label className="block text-sm font-medium">Import roster Excel (opsional)<input type="file" accept=".xlsx" disabled={reading} className="mt-2 block w-full text-sm" onChange={e=>{const file=e.target.files?.[0]; if(file) void importFile(file); e.target.value="";}}/></label>
-      <p className="text-xs text-slate-500">Format: baris 1 rentang jam, baris 2 nama shift, baris 3 dan seterusnya nama guru per kolom. Cocokkan nama dan pilih rentang tanggal secara eksplisit setelah import.</p>
+      <p className="text-xs text-slate-500">Format: baris 1 rentang jam, baris 2 nama shift, baris 3 dan seterusnya nama guru per kolom. Cocokkan nama, pilih rentang tanggal, dan sesuaikan jam reminder setelah import.</p>
       {reading && <p role="status">Membaca Excel...</p>}
       {filename && <><p className="break-all text-sm">{filename} · {names.length-unresolved.length-skipped.length} cocok · {skipped.length} staf dilewati · {unresolved.length} belum cocok</p><button type="button" className="text-sm text-indigo-600" onClick={()=>{setFilename("");setMapping({});setExcluded([]);setSlots(initial());}}>Kembali ke input manual</button></>}
     </div>
@@ -100,6 +105,7 @@ export default function BulkForm({periode, teachers, onSubmit, published = false
     {slots.map((s,i)=><div key={i} className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex items-center gap-2"><label className="flex-1 text-sm">Nama shift<input className={field} required maxLength={100} value={s.nama} onChange={e=>update(i,{nama:e.target.value})}/></label>{!filename && slots.length>1 && <button type="button" className="text-xs text-red-600" onClick={()=>setSlots(old=>old.filter((_,j)=>i!==j))}>Hapus</button>}</div>
       <div className="grid grid-cols-2 gap-3"><label className="text-sm">Jam mulai<input className={field} required pattern={pattern} placeholder="06:30" value={s.jamMulai} onChange={e=>update(i,{jamMulai:e.target.value})}/></label><label className="text-sm">Jam selesai<input className={field} required pattern={pattern} placeholder="11:00" value={s.jamSelesai} onChange={e=>update(i,{jamSelesai:e.target.value})}/></label></div>
+      <label className="block text-sm">Jam reminder WhatsApp (WIB)<input className={field} pattern={pattern} placeholder={defaultReminder(s) || "07:15"} value={s.jamMonitoring ?? ""} onChange={e=>update(i,{jamMonitoring:e.target.value})}/><span className="mt-1 block text-xs text-slate-500">{defaultReminder(s) ? `Default ${defaultReminder(s)} WIB. ` : ""}Kosongkan untuk memakai jam default. Reminder tidak mengubah waktu scan.</span></label>
       {s.names ? <details><summary className="cursor-pointer text-sm">{ids(s).filter(Boolean).length} guru cocok · {s.names.filter(n=>excluded.includes(n)).length} staf dilewati</summary><p className="text-xs text-slate-500">{s.names.map(n=>excluded.includes(n)?`${n} (dilewati)`:n).join(" · ")}</p></details> : <details><summary className="cursor-pointer text-sm">Pilih pendamping ({s.userIds.length})</summary><div className="mt-2 grid max-h-56 gap-1 overflow-auto sm:grid-cols-2">{teachers.filter(g=>g.nama.toLowerCase().includes(search.toLowerCase())).map(g=><label key={g.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={s.userIds.includes(g.id)} onChange={e=>update(i,{userIds:e.target.checked?[...s.userIds,g.id]:s.userIds.filter(id=>id!==g.id)})}/>{g.nama}</label>)}</div></details>}
     </div>)}
     {!filename && slots.length<8 && <button type="button" className="text-sm font-medium text-indigo-600" onClick={()=>setSlots(old=>[...old,{nama:"",jamMulai:"",jamSelesai:"",userIds:[]}])}>+ Tambah shift</button>}
