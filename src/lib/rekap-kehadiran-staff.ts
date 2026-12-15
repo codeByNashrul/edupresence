@@ -5,6 +5,7 @@ import { Role, StatusAbsensi, TipeAbsensi } from "@/generated/prisma/client";
 import { sendStaffAttendanceWhatsApp } from "@/lib/whatsapp";
 import { prisma } from "@/lib/prisma";
 import { todayJakarta } from "@/lib/time";
+import { getModeOperasional } from "@/lib/fakultatif/periode";
 
 export const STAFF_RECAP_FIRST_RUN_DATE = "2026-10-05";
 export const STAFF_RECAP_DAILY_START_DATE = "2026-10-06";
@@ -54,9 +55,17 @@ function statusLabel(status: StatusAbsensi | null) {
 }
 
 export async function buildStaffAttendanceRecap(tanggal = todayJakarta()) {
-  const users = await prisma.user.findMany({
+  const users = await prisma.$transaction(async tx => {
+    const mode = await getModeOperasional(tanggal, tx);
+    return tx.user.findMany({
     where: {
       aktif: true,
+      ...(mode.mode === "FAKULTATIF" ? {NOT: {
+        AND: [
+          {OR: [{role: Role.GURU}, {rolesTambahan: {has: Role.GURU}}]},
+          {penugasanFakultatif: {some: {shift: {periodeId:mode.periode.id,tanggal,aktif:true}}}},
+        ],
+      }} : {}),
       OR: [
         {
           role: Role.STAFF,
@@ -87,7 +96,8 @@ export async function buildStaffAttendanceRecap(tanggal = todayJakarta()) {
     orderBy: {
       nama: "asc",
     },
-  });
+    });
+  }, {isolationLevel:"RepeatableRead"});
 
   const staff: StaffAttendanceItem[] = users.map((user) => ({
     // Full name persis dari database.
