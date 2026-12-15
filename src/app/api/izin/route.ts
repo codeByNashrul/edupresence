@@ -397,6 +397,14 @@ export async function POST(req: Request) {
         );
       }
 
+      const scanFakultatif = await tx.absensiFakultatif.findFirst({
+        where: { penugasan: { userId: session.user.id, shift: { tanggal: { in: tanggalAbsensi } } } },
+        select: { penugasan: { select: { shift: { select: { tanggal: true } } } } },
+      });
+      if (scanFakultatif) {
+        throw new RouteError(409, `Absensi pendampingan tanggal ${formatTanggalIndonesia(scanFakultatif.penugasan.shift.tanggal)} sudah tercatat`);
+      }
+
       const guru = sessionRoles.has(Role.GURU)
         ? await tx.guru.findUnique({
             where: {
@@ -511,7 +519,7 @@ export async function POST(req: Request) {
           (item) => item.tipe === TipeAbsensi.JAM_MENGAJAR,
         ).length,
       };
-    });
+    }, { isolationLevel: "Serializable" });
 
     return NextResponse.json(
       {
