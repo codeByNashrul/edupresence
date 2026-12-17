@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { reportAccessStatus } from "@/lib/report-access";
 import {
   getLaporanV2,
   type PeriodeLaporan,
@@ -9,11 +10,6 @@ import {
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-type SessionUserWithRoles = {
-  role?: string;
-  roles?: string[];
-};
 
 const PERIODE_VALID = new Set<PeriodeLaporan>([
   "harian",
@@ -26,30 +22,9 @@ const SCOPE_VALID = new Set<ScopePegawai>(["semua", "guru", "staff"]);
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const sessionUser = session.user as SessionUserWithRoles;
-
-    const roles = new Set(
-      [
-        sessionUser.role,
-        ...(Array.isArray(sessionUser.roles) ? sessionUser.roles : []),
-      ].filter(
-        (role): role is string => typeof role === "string" && role.length > 0,
-      ),
-    );
-
-    if (!roles.has("ADMIN") && !roles.has("PIMPINAN")) {
-      return NextResponse.json(
-        {
-          error: "Anda tidak memiliki akses laporan",
-        },
-        { status: 403 },
-      );
+    const access = await reportAccessStatus(await auth());
+    if (access !== 200) {
+      return NextResponse.json({ error: access === 401 ? "Unauthorized" : "Anda tidak memiliki akses laporan" }, { status: access });
     }
 
     const { searchParams } = new URL(req.url);
@@ -149,3 +124,4 @@ export async function GET(req: Request) {
     );
   }
 }
+

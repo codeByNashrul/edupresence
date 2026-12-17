@@ -1,8 +1,9 @@
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
 
-import { Role } from "@/generated/prisma/client";
 import { auth } from "@/lib/auth";
+import { reportAccessStatus } from "@/lib/report-access";
+import { addFakultatifReportSheets } from "@/lib/fakultatif/report-excel";
 import {
   getLaporanV2,
   type LaporanV2Params,
@@ -13,12 +14,6 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-type SessionUserWithRoles = {
-  role?: string | null;
-  roles?: string[] | null;
-  rolesTambahan?: string[] | null;
-};
 
 const PERIODS: PeriodeLaporan[] = ["harian", "mingguan", "bulanan", "custom"];
 
@@ -49,24 +44,6 @@ const COLORS = {
   redSoft: "FFFEE2E2",
   blueSoft: "FFDBEAFE",
 };
-
-function hasManagementAccess(user: SessionUserWithRoles) {
-  const roles = new Set<string>();
-
-  if (user.role) {
-    roles.add(user.role);
-  }
-
-  for (const role of user.roles ?? []) {
-    roles.add(role);
-  }
-
-  for (const role of user.rolesTambahan ?? []) {
-    roles.add(role);
-  }
-
-  return roles.has(Role.ADMIN) || roles.has(Role.PIMPINAN);
-}
 
 function parseParams(req: Request): LaporanV2Params {
   const { searchParams } = new URL(req.url);
@@ -325,28 +302,9 @@ function setPercentColumn(
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json(
-        {
-          error: "Unauthorized",
-        },
-        {
-          status: 401,
-        },
-      );
-    }
-
-    if (!hasManagementAccess(session.user as SessionUserWithRoles)) {
-      return NextResponse.json(
-        {
-          error: "Anda tidak memiliki akses ke laporan",
-        },
-        {
-          status: 403,
-        },
-      );
+    const access = await reportAccessStatus(await auth());
+    if (access !== 200) {
+      return NextResponse.json({ error: access === 401 ? "Unauthorized" : "Anda tidak memiliki akses laporan" }, { status: access });
     }
 
     const params = parseParams(req);
@@ -361,7 +319,7 @@ export async function GET(req: Request) {
 
     const subtitle =
       `Periode ${data.period.from} s.d. ` +
-      `${data.period.effectiveTo} · ` +
+      `${data.period.effectiveTo ?? "belum ada hari efektif"} · ` +
       `Dibuat ${data.period.today}` +
       (data.period.asOfTimeJakarta
         ? ` ${data.period.asOfTimeJakarta} WIB`
@@ -391,7 +349,7 @@ export async function GET(req: Request) {
       { width: 16 },
     ];
 
-    styleTitle(summarySheet, 8, "Laporan Kehadiran & KBM", subtitle);
+    styleTitle(summarySheet, 8, "Laporan Kehadiran Reguler & KBM", subtitle);
 
     function styleKpiBlock(
       fromColumn: number,
@@ -1251,6 +1209,10 @@ export async function GET(req: Request) {
 
     styleBody(detailTeachingSheet, 5, detailTeachingSheet.rowCount, 13);
 
+    addFakultatifReportSheets(workbook, data.fakultatif.detail, {
+      from: data.period.from, to: data.period.to, today: data.period.today, jam: data.period.asOfTimeJakarta,
+    });
+
     const employeeName =
       data.pegawai.length === 1
         ? `-${safeFilenamePart(data.pegawai[0].nama)}`
@@ -1259,7 +1221,7 @@ export async function GET(req: Request) {
     const filename =
       `Laporan-EduPresence-` +
       `${data.period.from}-` +
-      `${data.period.effectiveTo}` +
+      `${data.period.to}` +
       `${employeeName}.xlsx`;
 
     const buffer = await workbook.xlsx.writeBuffer();
@@ -1283,6 +1245,7 @@ export async function GET(req: Request) {
       "INVALID_SCOPE",
       "CUSTOM_DATE_REQUIRED",
       "INVALID_DATE_RANGE",
+      "INVALID_DATE",
       "DATE_RANGE_TOO_LARGE",
       "PEGAWAI_NOT_FOUND",
     ]);
@@ -1299,3 +1262,4 @@ export async function GET(req: Request) {
     );
   }
 }
+

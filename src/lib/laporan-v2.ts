@@ -10,7 +10,11 @@ import {
 
 import { getJadwalEfektif } from "@/lib/jadwal-efektif";
 import { prisma } from "@/lib/prisma";
-import { timeJakarta } from "@/lib/time";
+import { timeJakarta, todayJakarta } from "@/lib/time";
+import {
+  assignmentCounts, efDateKeys, groupReportShifts, regularAttendanceRequired,
+  reportShiftOutcome, reportUserDateKey, summarizeReportShifts, type ReportShift,
+} from "@/lib/fakultatif/report-rules";
 
 export type PeriodeLaporan = "harian" | "mingguan" | "bulanan" | "custom";
 export type ScopePegawai = "semua" | "guru" | "staff";
@@ -130,29 +134,8 @@ function enumerateDates(from: Date, to: Date) {
   return dates;
 }
 
-function todayJakarta() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .formatToParts(new Date())
-    .reduce<Record<string, string>>((result, part) => {
-      if (part.type !== "literal") {
-        result[part.type] = part.value;
-      }
-
-      return result;
-    }, {});
-
-  return new Date(
-    Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)),
-  );
-}
-
-function getPeriodRange(params: LaporanV2Params) {
-  const today = todayJakarta();
+function getPeriodRange(params: LaporanV2Params, now: Date) {
+  const today = todayJakarta(now);
 
   if (params.periode === "custom") {
     const from = params.from ? parseDate(params.from) : null;
@@ -189,7 +172,7 @@ function getPeriodRange(params: LaporanV2Params) {
     const mondayOffset = day === 0 ? -6 : 1 - day;
 
     const from = addDays(anchor, mondayOffset);
-    const to = addDays(from, 5);
+    const to = addDays(from, 6); // EF can have assignments on Sunday; regular workdays remain Mon–Sat.
 
     return {
       from,
@@ -362,13 +345,13 @@ async function getJadwalRange(dates: Date[]) {
   return result;
 }
 
-export async function getLaporanV2(params: LaporanV2Params) {
+export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
   const scope = params.scope ?? "semua";
 
-  const { from, to, today } = getPeriodRange(params);
+  const { from, to, today } = getPeriodRange(params, now);
 
   const todayKey = dateKey(today);
-  const currentTime = timeJakarta();
+  const currentTime = timeJakarta(now);
 
   const requestedDays = getRangeLength(from, to);
 
@@ -468,9 +451,27 @@ export async function getLaporanV2(params: LaporanV2Params) {
       })
     : [];
 
-  const workingDaySet = new Set(workingDates.map(dateKey));
-
   const userIds = pegawai.map((item) => item.id);
+
+  // Read published EF periods and their current assignments in one consistent snapshot.
+  // Do not use regular workdays here: EF assignments can fall on weekends/holidays.
+  const { periods, assignments } = await prisma.$transaction(async (tx) => {
+    const periods = await tx.periodeFakultatif.findMany({
+      where: { status: "PUBLISHED", tanggalMulai: { lte: to }, tanggalSelesai: { gte: from } },
+    });
+    const assignments = await tx.penugasanFakultatif.findMany({
+      where: {
+        userId: { in: userIds },
+        user: { aktif: true, OR: [{ role: Role.GURU }, { rolesTambahan: { has: Role.GURU } }] },
+        shift: { aktif: true, periodeId: { in: periods.map(p => p.id) }, tanggal: { gte: from, lte: to } },
+      },
+      include: { shift: { include: { periode: true } }, absensi: true },
+      orderBy: [{ shift: { tanggal: "asc" } }, { shift: { jamMulai: "asc" } }, { user: { nama: "asc" } }],
+    });
+    return { periods, assignments };
+  }, { isolationLevel: "RepeatableRead" });
+  const efDates = efDateKeys(enumerateDates(from, to), periods);
+  const assignmentsPerDay = assignmentCounts(assignments.map(p => ({ userId: p.userId, tanggal: dateKey(p.shift.tanggal) })));
 
   const [berangkatRecords, mengajarRecords, izinRecords, jadwalRange] =
     await Promise.all([
@@ -526,7 +527,7 @@ export async function getLaporanV2(params: LaporanV2Params) {
           })
         : [],
 
-      userIds.length > 0 && hasEffectivePeriod
+      userIds.length > 0
         ? prisma.izin.findMany({
             where: {
               userId: {
@@ -534,7 +535,7 @@ export async function getLaporanV2(params: LaporanV2Params) {
               },
               status: StatusIzin.APPROVED,
               tanggalMulai: {
-                lte: endOfDayUtc(effectiveTo),
+                lte: endOfDayUtc(to),
               },
               tanggalAkhir: {
                 gte: from,
@@ -554,7 +555,7 @@ export async function getLaporanV2(params: LaporanV2Params) {
           })
         : [],
 
-      hasEffectivePeriod ? getJadwalRange(workingDates) : Promise.resolve([]),
+      hasEffectivePeriod ? getJadwalRange(workingDates.filter(date => !efDates.has(dateKey(date)))) : Promise.resolve([]),
     ]);
 
   const berangkatMap = new Map<string, (typeof berangkatRecords)[number]>();
@@ -594,7 +595,7 @@ export async function getLaporanV2(params: LaporanV2Params) {
     );
 
     const finish = minDate(
-      effectiveTo,
+      to,
       new Date(
         Date.UTC(
           izin.tanggalAkhir.getUTCFullYear(),
@@ -610,10 +611,6 @@ export async function getLaporanV2(params: LaporanV2Params) {
 
     for (const date of enumerateDates(start, finish)) {
       const tanggalKey = dateKey(date);
-
-      if (!workingDaySet.has(tanggalKey)) {
-        continue;
-      }
 
       const key = `${izin.userId}:${tanggalKey}`;
 
@@ -689,6 +686,10 @@ export async function getLaporanV2(params: LaporanV2Params) {
       const tanggalKey = dateKey(tanggal);
       const key = `${user.id}:${tanggalKey}`;
 
+      if (!regularAttendanceRequired(
+        efDates.has(tanggalKey), [user.role, ...user.rolesTambahan],
+        assignmentsPerDay.get(key) ?? 0,
+      )) continue;
       const absensi = berangkatMap.get(key);
 
       let status: StatusLaporan;
@@ -708,7 +709,7 @@ export async function getLaporanV2(params: LaporanV2Params) {
       });
     }
 
-    const expectedAttendance = workingDates.length;
+    const expectedAttendance = detailKehadiran.length;
     const physicalAttendance =
       attendanceCounts.HADIR + attendanceCounts.TERLAMBAT;
 
@@ -974,6 +975,34 @@ export async function getLaporanV2(params: LaporanV2Params) {
     };
   });
 
+  const employeesById = new Map(pegawai.map(user => [user.id, user]));
+  const shiftRows: ReportShift[] = assignments.map(p => {
+    const user = employeesById.get(p.userId)!;
+    const tanggal = dateKey(p.shift.tanggal);
+    const izin = izinMap.get(reportUserDateKey(p.userId, tanggal));
+    const outcome = reportShiftOutcome({
+      tanggal, today: todayKey, jam: currentTime,
+      buka: p.shift.jamBukaScan, tutup: p.shift.jamTutupScan,
+      existing: p.absensi?.status ?? null,
+      izin: izin === "IZIN" || izin === "SAKIT" ? izin : null,
+    });
+    return {
+      penugasanId: p.id, userId: user.id, nama: user.nama, nip: user.nip,
+      periodeId: p.shift.periodeId, periode: p.shift.periode.nama,
+      shiftId: p.shiftId, shift: p.shift.nama, tanggal,
+      jamMulai: p.shift.jamMulai, jamSelesai: p.shift.jamSelesai,
+      jamBukaScan: p.shift.jamBukaScan, jamTutupScan: p.shift.jamTutupScan,
+      waktuScan: p.absensi?.waktuScan?.toISOString() ?? null, ...outcome,
+    };
+  });
+  const fakultatif = {
+    periode: periods.map(p => ({ id: p.id, nama: p.nama, tanggalMulai: dateKey(p.tanggalMulai), tanggalSelesai: dateKey(p.tanggalSelesai) })),
+    summary: summarizeReportShifts(shiftRows),
+    perPegawai: groupReportShifts(shiftRows, "userId").map(({ first, summary }) => ({ userId: first.userId, nama: first.nama, nip: first.nip, ...summary })),
+    perShift: groupReportShifts(shiftRows, "shiftId").map(({ first, summary }) => ({ shiftId: first.shiftId, periode: first.periode, tanggal: first.tanggal, shift: first.shift, jamMulai: first.jamMulai, jamSelesai: first.jamSelesai, ...summary })),
+    detail: shiftRows,
+  };
+
   const totalPhysicalAttendance =
     overallKehadiran.HADIR + overallKehadiran.TERLAMBAT;
 
@@ -1126,6 +1155,8 @@ export async function getLaporanV2(params: LaporanV2Params) {
 
     pegawai: rekapPegawai,
 
+    fakultatif,
+
     holidays: holidays.map((holiday) => ({
       id: holiday.id,
       judul: holiday.judul,
@@ -1137,7 +1168,8 @@ export async function getLaporanV2(params: LaporanV2Params) {
     meta: {
       pegawaiBasis: "CURRENT_ACTIVE_GURU_STAFF",
 
-      teachingSource: "JADWAL_EFEKTIF",
+      teachingSource: "JADWAL_EFEKTIF_NON_EF",
+      fakultatifBasis: "CURRENT_ACTIVE_GURU_PUBLISHED_ASSIGNMENTS",
 
       jpPerPertemuan: JP_PER_PERTEMUAN,
 
@@ -1154,3 +1186,4 @@ export async function getLaporanV2(params: LaporanV2Params) {
     },
   };
 }
+

@@ -19,6 +19,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { groupReportShifts, summarizeReportShifts, type ReportShift } from "@/lib/fakultatif/report-rules";
+
 type Periode = "harian" | "mingguan" | "bulanan" | "custom";
 type Scope = "semua" | "guru" | "staff";
 
@@ -156,7 +158,7 @@ interface LaporanV2Data {
     mode: Periode;
     from: string;
     to: string;
-    effectiveTo: string;
+    effectiveTo: string | null;
     today: string;
     asOfTimeJakarta?: string;
   };
@@ -213,6 +215,7 @@ interface LaporanV2Data {
     };
   };
 
+  fakultatif: { detail: ReportShift[] };
   pegawai: PegawaiReport[];
   perluPerhatian: PerluPerhatianItem[];
 
@@ -282,7 +285,7 @@ function firstDayOfMonth(date: string) {
   return `${date.slice(0, 7)}-01`;
 }
 
-function formatTanggal(date?: string) {
+function formatTanggal(date?: string | null) {
   if (!date) return "-";
 
   const [year, month, day] = date.split("-").map(Number);
@@ -364,6 +367,7 @@ function RoleBadges({
 function MetricCard({
   label,
   value,
+  description,
   icon: Icon,
   tone,
 }: {
@@ -384,7 +388,64 @@ function MetricCard({
       </div>
 
       <p className="text-2xl font-bold tabular-nums">{value}</p>
+      <p className="mt-1 text-xs opacity-80">{description}</p>
     </div>
+  );
+}
+
+function FakultatifReport({ rows }: { rows: ReportShift[] }) {
+  const summary = summarizeReportShifts(rows);
+  const groups = groupReportShifts(rows, "userId");
+  const shifts = groupReportShifts(rows, "shiftId");
+  const phaseLabel = { SELESAI: "Selesai", BERLANGSUNG: "Berlangsung", MENDATANG: "Mendatang" };
+  const columns = ["Penugasan", "Selesai", "Berlangsung", "Mendatang", "Hadir", "Terlambat", "Izin", "Sakit", "Alpha", "Belum absen", "Belum waktunya", "Kehadiran"];
+  const values = (s: ReturnType<typeof summarizeReportShifts>) => [
+    s.total, s.selesai, s.berlangsung, s.mendatang, s.HADIR, s.TERLAMBAT, s.IZIN, s.SAKIT, s.ALPHA, s.BELUM_ABSEN, s.BELUM_WAKTUNYA, formatPct(s.persentaseKehadiran),
+  ];
+  const cell = "whitespace-nowrap px-4 py-3 text-left";
+  return (
+    <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <div>
+        <h2 className="font-bold">Laporan Pendampingan Fakultatif</h2>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Satu penugasan = satu kewajiban shift. Persentase hadir hanya dihitung dari penugasan yang jendela scannya sudah selesai. Jadwal mendatang tidak menurunkan persentase. Termasuk shift pada hari libur.</p>
+      </div>
+      {rows.length === 0 ? <p className="py-8 text-center text-sm text-gray-500">Tidak ada penugasan Fakultatif pada filter ini.</p> : <>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <MetricCard label="Penugasan" value={summary.total} description={`${summary.selesai} selesai`} icon={CalendarRange} tone="indigo" />
+          <MetricCard label="Kehadiran shift selesai" value={formatPct(summary.persentaseKehadiran)} description={`${summary.hadirSelesai} dari ${summary.selesai} penugasan selesai`} icon={UserCheck} tone="emerald" />
+          <MetricCard label="Alpha" value={summary.ALPHA} description="Status tidak hadir" icon={AlertTriangle} tone="amber" />
+          <MetricCard label="Belum selesai" value={summary.berlangsung + summary.mendatang} description={`${summary.berlangsung} berlangsung · ${summary.mendatang} mendatang`} icon={CircleDashed} tone="blue" />
+        </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Kolom status mencakup seluruh penugasan; persentase hanya memakai shift selesai.</p>
+        {([{ title: "Rekap per pendamping", label: "Pendamping", groups }, { title: "Rekap per shift", label: "Shift", groups: shifts }]).map(section => (
+          <div key={section.title} className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+            <h3 className="px-4 py-3 font-semibold">{section.title}</h3>
+            <div className="max-h-[440px] overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-gray-50 dark:bg-gray-800"><tr>{[section.label, ...columns].map(c => <th key={c} className={cell}>{c}</th>)}</tr></thead>
+                <tbody>{section.groups.map(({first, summary: s}) => <tr key={section.label === "Shift" ? first.shiftId : first.userId} className="border-t border-gray-100 dark:border-gray-800">
+                  <td className={cell}>{section.label === "Shift" ? `${formatTanggal(first.tanggal)} · ${first.shift} (${first.jamMulai}–${first.jamSelesai})` : first.nama}</td>
+                  {values(s).map((v, i) => <td key={columns[i]} className={cell}>{v}</td>)}
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </div>
+        ))}
+        <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
+          <h3 className="px-4 py-3 font-semibold">Detail penugasan</h3>
+          <div className="max-h-[520px] overflow-auto">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-gray-50 dark:bg-gray-800"><tr>{["Tanggal", "Periode", "Shift / jadwal", "Pendamping", "Jendela scan WIB", "Fase", "Status", "Scan WIB"].map(c => <th key={c} className={cell}>{c}</th>)}</tr></thead>
+              <tbody>{rows.map(row => <tr key={row.penugasanId} className="border-t border-gray-100 dark:border-gray-800">
+                <td className={cell}>{formatTanggal(row.tanggal)}</td><td className={cell}>{row.periode}</td><td className={cell}>{row.shift} · {row.jamMulai}–{row.jamSelesai}</td>
+                <td className={cell}>{row.nama}</td><td className={cell}>{row.jamBukaScan}–{row.jamTutupScan}</td><td className={cell}>{phaseLabel[row.fase]}</td>
+                <td className={cell}><StatusBadge status={row.status} /></td><td className={cell}>{formatWaktuScan(row.waktuScan)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </div>
+      </>}
+    </section>
   );
 }
 
@@ -401,7 +462,7 @@ export default function LaporanPage() {
   const [pegawaiFilter, setPegawaiFilter] = useState("semua");
   const [detailUserId, setDetailUserId] = useState<string | null>(null);
 
-  const [activeTable, setActiveTable] = useState<"kehadiran" | "mengajar">(
+  const [activeTable, setActiveTable] = useState<"kehadiran" | "mengajar" | "fakultatif">(
     "kehadiran",
   );
 
@@ -493,6 +554,10 @@ export default function LaporanPage() {
   const displayedPegawai = selectedPegawai
     ? [selectedPegawai]
     : (data?.pegawai ?? []);
+
+  const efRows = useMemo(() => (data?.fakultatif?.detail ?? []).filter(
+    row => pegawaiFilter === "semua" || row.userId === pegawaiFilter,
+  ), [data, pegawaiFilter]);
 
   const displayedGuru = displayedPegawai.filter(
     (item) => item.mengajar.berlaku,
@@ -628,7 +693,7 @@ export default function LaporanPage() {
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-xs font-semibold">
               <FileBarChart2 size={14} />
-              Laporan Kehadiran & KBM
+              Laporan Kehadiran, KBM & Fakultatif
             </div>
 
             <h1 className="text-2xl font-bold tracking-tight">Laporan</h1>
@@ -636,7 +701,7 @@ export default function LaporanPage() {
             <p className="mt-1.5 text-sm text-indigo-100/90">
               {data
                 ? `${formatTanggal(data.period.from)} – ${formatTanggal(
-                    data.period.effectiveTo,
+                    data.period.to,
                   )}`
                 : "Ringkasan kehadiran pegawai dan keterlaksanaan pembelajaran"}
             </p>
@@ -856,9 +921,9 @@ export default function LaporanPage() {
 
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <MetricCard
-                label="Kehadiran Fisik"
+                label="Kehadiran Reguler"
                 value={formatPct(kehadiranFisikPct)}
-                description="Hadir + terlambat dibanding kewajiban hadir."
+                description="Hadir + terlambat pada kewajiban reguler; shift EF terpisah."
                 icon={UserCheck}
                 tone="emerald"
               />
@@ -908,7 +973,7 @@ export default function LaporanPage() {
                 </div>
 
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Prioritas pada Alpha dan Belum Absen.
+                  Prioritas pada Alpha dan Belum Absen reguler/KBM. Status pendampingan ada di tab Fakultatif.
                 </p>
               </div>
 
@@ -1002,7 +1067,7 @@ export default function LaporanPage() {
           </section>
 
           <section className="rounded-2xl border border-gray-200 bg-white p-2 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 type="button"
                 onClick={() => setActiveTable("kehadiran")}
@@ -1050,8 +1115,14 @@ export default function LaporanPage() {
                   </span>
                 </span>
               </button>
+              <button type="button" onClick={() => setActiveTable("fakultatif")}
+                className={`rounded-xl px-4 py-3 text-sm font-semibold transition ${activeTable === "fakultatif" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-gray-800"}`}>
+                <span className="flex items-center justify-center gap-2"><CalendarRange size={16} /> Fakultatif ({efRows.length})</span>
+              </button>
             </div>
           </section>
+
+          {activeTable === "fakultatif" && <FakultatifReport rows={efRows} />}
 
           <section
             className={
@@ -1067,7 +1138,7 @@ export default function LaporanPage() {
                 </h2>
 
                 <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  Hadir fisik dan kelengkapan status pada hari kerja efektif.
+                  Kewajiban reguler pada hari kerja efektif. Saat EF, guru dengan shift serta guru non-staff tanpa shift dikecualikan. Staff tanpa shift tetap dihitung.
                 </p>
               </div>
 
@@ -1638,3 +1709,4 @@ export default function LaporanPage() {
     </div>
   );
 }
+

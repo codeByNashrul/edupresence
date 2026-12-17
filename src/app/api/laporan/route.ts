@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { reportAccessStatus } from "@/lib/report-access";
+import { assignmentCounts, efDateKeys, regularAttendanceRequired, reportUserDateKey } from "@/lib/fakultatif/report-rules";
 
 function parseTanggalJakarta(tanggalStr: string) {
   const [year, month, day] = tanggalStr.split("-").map(Number);
@@ -51,10 +53,9 @@ function getStatusDariIzin(jenisIzin: string) {
 
 export async function GET(req: Request) {
   try {
-    const session = await auth();
-
-    if (!session || !["ADMIN", "PIMPINAN"].includes(session.user.role)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const access = await reportAccessStatus(await auth());
+    if (access !== 200) {
+      return NextResponse.json({ error: access === 401 ? "Unauthorized" : "Anda tidak memiliki akses laporan" }, { status: access });
     }
 
     const { searchParams } = new URL(req.url);
@@ -123,6 +124,31 @@ export async function GET(req: Request) {
       tanggalSelesai.setHours(23, 59, 59, 999);
     }
 
+    // Legacy response shape retained; exclude EF obligations consistently with V2.
+    const from = new Date(getTanggalKey(tanggalMulai) + "T00:00:00Z");
+    const to = new Date(getTanggalKey(tanggalSelesai) + "T00:00:00Z");
+    const { periods, assignments } = await prisma.$transaction(async tx => {
+      const periods = await tx.periodeFakultatif.findMany({
+        where: { status: "PUBLISHED", tanggalMulai: { lte: to }, tanggalSelesai: { gte: from } },
+      });
+      const assignments = await tx.penugasanFakultatif.findMany({
+        where: {
+          shift: { aktif: true, periodeId: { in: periods.map(p => p.id) }, tanggal: { gte: from, lte: to } },
+          user: { aktif: true, OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }] },
+        },
+        select: { userId: true, shift: { select: { tanggal: true } } },
+      });
+      return { periods, assignments };
+    }, { isolationLevel: "RepeatableRead" });
+    const dates: Date[] = [];
+    for (let d = from.getTime(); d <= to.getTime(); d += 86400000) dates.push(new Date(d));
+    const efDates = efDateKeys(dates, periods);
+    const counts = assignmentCounts(assignments.map(p => ({ userId: p.userId, tanggal: getTanggalKey(p.shift.tanggal) })));
+    const regularRequired = (user: { id: string; role: string; rolesTambahan: string[] }, tanggal: Date) => {
+      const key = getTanggalKey(tanggal);
+      return regularAttendanceRequired(efDates.has(key), [user.role, ...user.rolesTambahan], counts.get(reportUserDateKey(user.id, key)) ?? 0);
+    };
+
     /**
      * LAPORAN KEHADIRAN
      */
@@ -139,6 +165,7 @@ export async function GET(req: Request) {
           nama: true,
           nip: true,
           role: true,
+          rolesTambahan: true,
         },
         orderBy: {
           nama: "asc",
@@ -210,7 +237,10 @@ export async function GET(req: Request) {
         ),
       );
 
+      const usersById = new Map(users.map(user => [user.id, user]));
       for (const absensi of semuaAbsensi) {
+        const user = usersById.get(absensi.userId);
+        if (!user || !regularRequired(user, absensi.tanggal)) continue;
         const rekap = rekapAbsensi.get(absensi.userId) ?? {
           hadir: 0,
           terlambat: 0,
@@ -260,6 +290,8 @@ export async function GET(req: Request) {
             continue;
           }
 
+          const user = usersById.get(izin.userId);
+          if (!user || !regularRequired(user, tanggalIzin)) continue;
           const key = `${izin.userId}-${getTanggalKey(tanggalIzin)}`;
 
           // Absensi aktual lebih diprioritaskan
@@ -424,6 +456,7 @@ export async function GET(req: Request) {
       >();
 
       for (const absensi of semuaAbsensi) {
+        if (efDates.has(getTanggalKey(absensi.tanggal))) continue;
         const rekap = rekapAbsensi.get(absensi.userId) ?? {
           hadir: 0,
           terlambat: 0,
@@ -474,6 +507,7 @@ export async function GET(req: Request) {
             : tanggalSelesai;
 
         for (const tanggalIzin of getDaftarTanggal(mulai, selesai)) {
+          if (efDates.has(getTanggalKey(tanggalIzin))) continue;
           const hariIzin = getHariEnum(tanggalIzin);
 
           if (!hariIzin) {
@@ -572,6 +606,7 @@ export async function GET(req: Request) {
         nama: true,
         nip: true,
         role: true,
+        rolesTambahan: true,
       },
       orderBy: {
         nama: "asc",
@@ -612,7 +647,10 @@ export async function GET(req: Request) {
       }
     >();
 
+    const usersById = new Map(users.map(user => [user.id, user]));
     for (const absensi of semuaAbsensi) {
+      const user = usersById.get(absensi.userId);
+      if (!user || !regularRequired(user, absensi.tanggal)) continue;
       const rekap = rekapKepulangan.get(absensi.userId) ?? {
         tanggalBerangkat: new Set<string>(),
         tanggalPulang: new Set<string>(),
@@ -678,3 +716,4 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
+
