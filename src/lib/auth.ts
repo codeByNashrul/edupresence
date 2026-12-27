@@ -115,6 +115,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.siswaId = authUser.siswaId ?? null;
       }
 
+      // Employee roles are mutable. Refresh from the database before exposing
+      // permissions so an old JWT cannot retain a removed employee role.
+      if (!user && (token.role === "GURU" || token.role === "STAFF")) {
+        if (typeof token.id !== "string") return null;
+        const current = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: { aktif: true, role: true, rolesTambahan: true },
+        });
+        if (!current?.aktif) return null;
+        // Never upgrade a previously issued employee token to a privileged role.
+        if (current.role !== "GURU" && current.role !== "STAFF") return null;
+        token.role = current.role;
+        token.roles = gabungkanRoles(current.role, current.rolesTambahan);
+      }
+
       /*
        * Fallback untuk token lama yang belum memiliki
        * field roles.

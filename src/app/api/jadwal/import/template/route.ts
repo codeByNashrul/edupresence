@@ -21,6 +21,7 @@ export async function GET() {
         where: {
           user: {
             aktif: true,
+              OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }],
           },
         },
         select: {

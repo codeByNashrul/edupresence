@@ -371,6 +371,7 @@ export async function POST(req: Request) {
           where: {
             user: {
               aktif: true,
+              OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }],
             },
           },
           select: {
