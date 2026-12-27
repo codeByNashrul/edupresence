@@ -4,8 +4,9 @@ import { Prisma, Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { todayJakarta } from "@/lib/time";
+import { academicPeriodForDate, resolveAcademicPeriod, sameAcademicPeriod } from "@/lib/academic-period";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const session = await auth();
 
@@ -29,8 +30,16 @@ export async function GET() {
       );
     }
 
+    const tanggal = todayJakarta();
+    const current = academicPeriodForDate(tanggal);
+    const params = new URL(req.url).searchParams;
+    const period = resolveAcademicPeriod(params.get("tahunAjaran"), params.get("semester"), current);
+    if (!period) {
+      return NextResponse.json({ error: "Periode akademik tidak valid" }, { status: 400 });
+    }
     const where: Prisma.JadwalWhereInput = {
       aktif: true,
+      ...period,
     };
 
     // Guru hanya melihat jadwalnya sendiri
@@ -40,14 +49,12 @@ export async function GET() {
       };
     }
 
-    const tanggal = todayJakarta();
-
     const jadwal = await prisma.jadwal.findMany({
       where,
       include: {
         guru: {
           include: {
-            user: true,
+            user: { omit: { password: true } },
           },
         },
         kelas: true,
@@ -68,7 +75,7 @@ export async function GET() {
     });
 
     const result = jadwal.map((item) => {
-      const absensiHariIni = item.absensi[0] ?? null;
+      const absensiHariIni = sameAcademicPeriod(period, current) ? item.absensi[0] ?? null : null;
 
       return {
         ...item,
@@ -81,7 +88,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("JADWAL_GET_ERROR:", error);
 
@@ -118,6 +125,8 @@ export async function POST(req: Request) {
       hari,
       jamMulai,
       jamSelesai,
+      tahunAjaran,
+      semester,
     } = body as {
       guruId?: string;
       kelasId?: string;
@@ -126,6 +135,8 @@ export async function POST(req: Request) {
       hari?: Prisma.JadwalCreateInput["hari"];
       jamMulai?: string;
       jamSelesai?: string;
+      tahunAjaran?: unknown;
+      semester?: unknown;
     };
 
     if (
@@ -143,6 +154,8 @@ export async function POST(req: Request) {
       );
     }
 
+    const period = resolveAcademicPeriod(tahunAjaran, semester, academicPeriodForDate(todayJakarta()));
+    if (!period) return NextResponse.json({ error: "Periode akademik tidak valid" }, { status: 400 });
     const jadwal = await prisma.jadwal.create({
       data: {
         guruId,
@@ -152,11 +165,12 @@ export async function POST(req: Request) {
         hari,
         jamMulai,
         jamSelesai,
+        ...period,
       },
       include: {
         guru: {
           include: {
-            user: true,
+            user: { omit: { password: true } },
           },
         },
         kelas: true,

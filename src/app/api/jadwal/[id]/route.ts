@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { Prisma } from "@/generated/prisma/client";
+import { parseAcademicPeriod } from "@/lib/academic-period";
 
 export async function PUT(
   req: Request,
@@ -21,10 +23,15 @@ export async function PUT(
       hari,
       jamMulai,
       jamSelesai,
+      tahunAjaran,
+      semester,
     } = await req.json();
+    const explicitPeriod = tahunAjaran !== undefined || semester !== undefined;
+    const period = parseAcademicPeriod(tahunAjaran, semester);
+    if (explicitPeriod && !period) return NextResponse.json({ error: "Periode akademik tidak valid" }, { status: 400 });
 
     const jadwal = await prisma.jadwal.update({
-      where: { id },
+      where: { id, ...(period ?? {}) },
       data: {
         guruId,
         kelasId,
@@ -35,7 +42,7 @@ export async function PUT(
         jamSelesai,
       },
       include: {
-        guru: { include: { user: true } },
+        guru: { include: { user: { omit: { password: true } } } },
         kelas: true,
         mataPelajaran: true,
         ruangan: true,
@@ -44,6 +51,9 @@ export async function PUT(
 
     return NextResponse.json(jadwal);
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "Jadwal tidak ditemukan pada periode yang dipilih" }, { status: 404 });
+    }
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
@@ -59,13 +69,20 @@ export async function DELETE(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const query = new URL(req.url).searchParams;
+    const explicitPeriod = query.has("tahunAjaran") || query.has("semester");
+    const period = parseAcademicPeriod(query.get("tahunAjaran"), query.get("semester"));
+    if (explicitPeriod && !period) return NextResponse.json({ error: "Periode akademik tidak valid" }, { status: 400 });
     await prisma.jadwal.update({
-      where: { id },
+      where: { id, ...(period ?? {}) },
       data: { aktif: false },
     });
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "Jadwal tidak ditemukan pada periode yang dipilih" }, { status: 404 });
+    }
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }

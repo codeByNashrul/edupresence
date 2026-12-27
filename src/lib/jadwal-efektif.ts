@@ -7,6 +7,7 @@ import {
 } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { academicPeriodForDate } from "@/lib/academic-period";
 
 const JADWAL_SELECT = {
   id: true,
@@ -179,26 +180,6 @@ function getHariMinggu(tanggal: Date): HariMinggu | null {
   return hariMap[tanggal.getUTCDay()] ?? null;
 }
 
-function getPeriodeAkademik(tanggal: Date): {
-  tahunAjaran: string;
-  semester: SemesterAkademik;
-} {
-  const tahun = tanggal.getUTCFullYear();
-  const bulan = tanggal.getUTCMonth() + 1;
-
-  if (bulan >= 7) {
-    return {
-      tahunAjaran: `${tahun}/${tahun + 1}`,
-      semester: SemesterAkademik.GANJIL,
-    };
-  }
-
-  return {
-    tahunAjaran: `${tahun - 1}/${tahun}`,
-    semester: SemesterAkademik.GENAP,
-  };
-}
-
 function jadwalValid(jadwal: JadwalDetail) {
   return jadwal.aktif && jadwal.guru.user.aktif;
 }
@@ -361,7 +342,7 @@ export async function getJadwalEfektif({
     return [];
   }
 
-  const periode = getPeriodeAkademik(tanggal);
+  const periode = academicPeriodForDate(tanggal);
 
   const jadwalInduk = await prisma.jadwal.findMany({
     where: {

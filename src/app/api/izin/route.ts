@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { nowJakarta } from "@/lib/time";
+import { academicPeriodForDate, academicPeriodsForDates, sameAcademicPeriod } from "@/lib/academic-period";
 
 class RouteError extends Error {
   status: number;
@@ -430,6 +431,7 @@ export async function POST(req: Request) {
               where: {
                 guruId: guru.id,
                 aktif: true,
+                OR: academicPeriodsForDates(tanggalKeys.map(dateFromKey)),
                 hari: {
                   in: hariDalamRentang,
                 },
@@ -437,6 +439,8 @@ export async function POST(req: Request) {
               select: {
                 id: true,
                 hari: true,
+                tahunAjaran: true,
+                semester: true,
                 ruanganId: true,
               },
             })
@@ -489,7 +493,7 @@ export async function POST(req: Request) {
         }
 
         const jadwalTanggalIni = jadwalGuru.filter(
-          (jadwal) => jadwal.hari === hari,
+          (jadwal) => jadwal.hari === hari && sameAcademicPeriod(jadwal, academicPeriodForDate(tanggal)),
         );
 
         return [

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isPrismaUniqueConstraintError } from "@/lib/prisma-errors";
 import { auth } from "@/lib/auth";
 import { todayJakarta, nowJakarta, dayJakarta } from "@/lib/time";
+import { academicPeriodForDate } from "@/lib/academic-period";
 import {
   HariMinggu,
   Role,
@@ -83,10 +84,12 @@ export async function POST(req: Request) {
       );
     }
 
+    const tanggal = todayJakarta();
     const jadwal = await prisma.jadwal.findFirst({
       where: {
         id: jadwalId,
         aktif: true,
+        ...academicPeriodForDate(tanggal),
         guru: {
           user: {
             aktif: true,
@@ -107,7 +110,7 @@ export async function POST(req: Request) {
 
     if (!jadwal) {
       return NextResponse.json(
-        { error: "Jadwal aktif tidak ditemukan" },
+        { error: "Jadwal aktif pada periode hari ini tidak ditemukan" },
         { status: 404 },
       );
     }
@@ -129,8 +132,6 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-
-    const tanggal = todayJakarta();
 
     const absensiLama = await prisma.absensi.findFirst({
       where: {
