@@ -69,13 +69,14 @@ export async function GET() {
         aktif: true,
         role: true,
         rolesTambahan: true,
+        guru: { select: { sapaan: true } },
       },
       orderBy: {
         nama: "asc",
       },
     });
 
-    return NextResponse.json(staff, {
+    return NextResponse.json(staff.map(({ guru, ...user }) => ({ ...user, sapaan: guru?.sapaan ?? null })), {
       headers: {
         "Cache-Control": "no-store, no-cache, must-revalidate",
       },

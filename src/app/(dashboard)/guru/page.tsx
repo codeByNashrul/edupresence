@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSession } from "next-auth/react";
+import EmployeeRoleDialog from "@/components/EmployeeRoleDialog";
+import { employeeRoles, isEmployeeOnly } from "@/lib/employee-roles";
 
 interface Guru {
   id: string;
@@ -25,6 +27,8 @@ interface Guru {
   noWa: string | null;
   sapaan: "USTADZ" | "USTADZAH" | null;
   aktif: boolean;
+  role: string;
+  rolesTambahan: string[];
 }
 
 // ─── Toast ─────────────────────────────────────────────────────────────────────
@@ -208,6 +212,7 @@ export default function GuruPage() {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editData, setEditData] = useState<Guru | null>(null);
+  const [roleTarget, setRoleTarget] = useState<Guru | null>(null);
   const [form, setForm] = useState<{
     nama: string;
     nip: string;
@@ -378,7 +383,7 @@ export default function GuruPage() {
     setConfirm({
       open: true,
       title: "Nonaktifkan Guru",
-      description: `Apakah kamu yakin ingin menonaktifkan ${g.nama}? Data dapat dipulihkan oleh administrator.`,
+      description: `Apakah kamu yakin ingin menonaktifkan akun ${g.nama}? Semua peran Guru dan Staff ikut nonaktif. Data dapat dipulihkan oleh administrator.`,
       confirmLabel: "Ya, Nonaktifkan",
       danger: true,
 
@@ -887,6 +892,7 @@ export default function GuruPage() {
                         </div>
                         <span className="font-semibold text-gray-900 dark:text-gray-100">
                           {g.nama}
+                          {employeeRoles(g).length === 2 && <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-700 dark:bg-violet-950 dark:text-violet-300">Guru + Staff</span>}
                         </span>
                       </div>
                     </td>
@@ -921,6 +927,7 @@ export default function GuruPage() {
                             <Pen size={14} />
                             Edit
                           </button>
+                          {isEmployeeOnly(g) && <button type="button" onClick={() => setRoleTarget(g)} className="rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">Peran</button>}
                           <button
                             onClick={() => handleDelete(g)}
                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/70 text-xs font-semibold transition"
@@ -938,6 +945,8 @@ export default function GuruPage() {
           </div>
         )}
       </div>
+
+      {roleTarget && <EmployeeRoleDialog key={roleTarget.id} target={roleTarget} onClose={() => setRoleTarget(null)} onSaved={() => { setRoleTarget(null); showToast("Peran berhasil diperbarui", "success"); void fetchGuru(); }} />}
 
       {/* ── Modal Form ── */}
       {canManageGuru && showForm && (

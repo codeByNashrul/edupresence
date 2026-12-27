@@ -80,7 +80,7 @@ export async function PUT(
     };
 
     const user = await prisma.user.update({
-      where: { id },
+      where: { id, OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }] },
       data,
       select: {
         id: true,
@@ -126,7 +126,7 @@ export async function DELETE(
     const { id } = await params;
 
     await prisma.user.update({
-      where: { id },
+      where: { id, OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }] },
       data: { aktif: false },
     });
 

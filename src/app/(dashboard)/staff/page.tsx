@@ -23,6 +23,8 @@ import {
   useRef,
 } from "react";
 import { useSession } from "next-auth/react";
+import EmployeeRoleDialog from "@/components/EmployeeRoleDialog";
+import { employeeRoles, isEmployeeOnly, type Greeting } from "@/lib/employee-roles";
 
 interface Staff {
   id: string;
@@ -30,6 +32,9 @@ interface Staff {
   nip: string;
   noWa: string | null;
   aktif: boolean;
+  role: string;
+  rolesTambahan: string[];
+  sapaan: Greeting | null;
 }
 
 // ─── Toast ─────────────────────────────────────────────────────────────────────
@@ -247,6 +252,7 @@ export default function StaffPage() {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editData, setEditData] = useState<Staff | null>(null);
+  const [roleTarget, setRoleTarget] = useState<Staff | null>(null);
   const [form, setForm] = useState({
     nama: "",
     nip: "",
@@ -385,12 +391,13 @@ export default function StaffPage() {
     setConfirm({
       open: true,
       title: "Nonaktifkan Staff",
-      description: `Apakah kamu yakin ingin menonaktifkan ${s.nama}?`,
+      description: `Apakah kamu yakin ingin menonaktifkan akun ${s.nama}? Semua peran Guru dan Staff ikut nonaktif.`,
       confirmLabel: "Ya, Nonaktifkan",
       danger: true,
       onConfirm: async () => {
         setConfirm((prev) => ({ ...prev, open: false }));
-        await fetch(`/api/staff/${s.id}`, { method: "DELETE" });
+        const res = await fetch(`/api/staff/${s.id}`, { method: "DELETE" });
+        if (!res.ok) { showToast((await res.json()).error ?? "Gagal menonaktifkan staff", "error"); return; }
         showToast(`${s.nama} berhasil dinonaktifkan`, "info");
         fetchStaff();
       },
@@ -774,6 +781,7 @@ export default function StaffPage() {
                         </div>
                         <span className="font-semibold text-gray-900 dark:text-gray-100">
                           {s.nama}
+                          {employeeRoles(s).length === 2 && <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-700 dark:bg-violet-950 dark:text-violet-300">Guru + Staff</span>}
                         </span>
                       </div>
                     </td>
@@ -799,6 +807,7 @@ export default function StaffPage() {
                             <Edit size={14} />
                             Edit
                           </button>
+                          {isEmployeeOnly(s) && <button type="button" onClick={() => setRoleTarget(s)} className="rounded-lg bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">Peran</button>}
                           <button
                             onClick={() => handleDelete(s)}
                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/70 text-xs font-semibold transition"
@@ -816,6 +825,8 @@ export default function StaffPage() {
           </div>
         )}
       </div>
+
+      {roleTarget && <EmployeeRoleDialog key={roleTarget.id} target={roleTarget} onClose={() => setRoleTarget(null)} onSaved={() => { setRoleTarget(null); showToast("Peran berhasil diperbarui", "success"); void fetchStaff(); }} />}
 
       {/* Modal Form */}
       {

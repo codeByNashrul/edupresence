@@ -49,7 +49,7 @@ export async function PUT(req: Request, context: RouteContext) {
     const staffLama = await prisma.user.findFirst({
       where: {
         id,
-        role: "STAFF",
+        OR: [{ role: "STAFF" }, { rolesTambahan: { has: "STAFF" } }],
       },
       select: {
         id: true,
@@ -180,7 +180,7 @@ export async function DELETE(_req: Request, context: RouteContext) {
     const staff = await prisma.user.findFirst({
       where: {
         id,
-        role: "STAFF",
+        OR: [{ role: "STAFF" }, { rolesTambahan: { has: "STAFF" } }],
       },
       select: {
         id: true,

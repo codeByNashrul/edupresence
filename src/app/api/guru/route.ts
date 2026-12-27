@@ -44,7 +44,7 @@ export async function GET() {
 
     const users = await prisma.user.findMany({
       where: {
-        role: "GURU",
+        OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }],
         aktif: true,
       },
       select: {
@@ -53,6 +53,8 @@ export async function GET() {
         nip: true,
         noWa: true,
         aktif: true,
+        role: true,
+        rolesTambahan: true,
         guru: {
           select: {
             sapaan: true,
@@ -70,6 +72,8 @@ export async function GET() {
       nip: user.nip,
       noWa: user.noWa,
       aktif: user.aktif,
+      role: user.role,
+      rolesTambahan: user.rolesTambahan,
       sapaan: user.guru?.sapaan ?? null,
     }));
 
