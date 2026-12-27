@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { HariMinggu } from "@/generated/prisma/client";
 
@@ -60,7 +61,7 @@ export async function GET() {
       where: {
         hari: hariSekarang as HariMinggu,
         aktif: true,
-        ...academicPeriodForDate(tanggal),
+        ...academicPeriodForDate(tanggal, await loadAcademicStarts()),
         guru: {
           user: {
             aktif: true,

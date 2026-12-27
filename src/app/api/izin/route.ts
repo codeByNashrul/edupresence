@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   HariMinggu,
   JenisIzin,
@@ -331,6 +332,7 @@ export async function POST(req: Request) {
       jenisIzin === JenisIzin.SAKIT ? StatusAbsensi.SAKIT : StatusAbsensi.IZIN;
 
     const result = await prisma.$transaction(async (tx) => {
+      const academicStarts = await loadAcademicStarts(tx);
       /**
        * Mencegah pengajuan izin yang tumpang tindih.
        */
@@ -431,7 +433,7 @@ export async function POST(req: Request) {
               where: {
                 guruId: guru.id,
                 aktif: true,
-                OR: academicPeriodsForDates(tanggalKeys.map(dateFromKey)),
+                OR: academicPeriodsForDates(tanggalKeys.map(dateFromKey),academicStarts),
                 hari: {
                   in: hariDalamRentang,
                 },
@@ -493,7 +495,7 @@ export async function POST(req: Request) {
         }
 
         const jadwalTanggalIni = jadwalGuru.filter(
-          (jadwal) => jadwal.hari === hari && sameAcademicPeriod(jadwal, academicPeriodForDate(tanggal)),
+          (jadwal) => jadwal.hari === hari && sameAcademicPeriod(jadwal, academicPeriodForDate(tanggal,academicStarts)),
         );
 
         return [

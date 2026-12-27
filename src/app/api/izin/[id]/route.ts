@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   JenisIzin,
   Role,
@@ -194,10 +195,12 @@ export async function PUT(req: Request, context: RouteContext) {
     >();
 
     if (status === StatusIzin.APPROVED) {
+      const academicStarts = await loadAcademicStarts();
       const hasilJadwal = await Promise.all(
         tanggalKeys.map(async (tanggalKey) => {
           const jadwal = await getJadwalEfektif({
             tanggal: dateFromKey(tanggalKey),
+            academicStarts,
             userId: izin.userId,
           });
 
@@ -549,3 +552,4 @@ export async function DELETE(_req: Request, context: RouteContext) {
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
+

@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -366,6 +367,7 @@ export async function GET(req: Request) {
      * LAPORAN MENGAJAR
      */
     if (tipe === "mengajar") {
+      const starts = await loadAcademicStarts();
       const guru = await prisma.guru.findMany({
         where: {
           user: {
@@ -377,7 +379,7 @@ export async function GET(req: Request) {
           jadwal: {
             where: {
               aktif: true,
-              OR: academicPeriodsForDates(dates),
+              OR: academicPeriodsForDates(dates, starts),
             },
             select: {
               id: true,
@@ -462,7 +464,7 @@ export async function GET(req: Request) {
 
       for (const absensi of semuaAbsensi) {
         if (efDates.has(getTanggalKey(absensi.tanggal))) continue;
-        if (absensi.jadwal && !sameAcademicPeriod(absensi.jadwal, academicPeriodForDate(new Date(getTanggalKey(absensi.tanggal) + "T00:00:00Z")))) continue;
+        if (absensi.jadwal && !sameAcademicPeriod(absensi.jadwal, academicPeriodForDate(new Date(getTanggalKey(absensi.tanggal) + "T00:00:00Z"), starts))) continue;
         const rekap = rekapAbsensi.get(absensi.userId) ?? {
           hadir: 0,
           terlambat: 0,
@@ -521,7 +523,7 @@ export async function GET(req: Request) {
           }
 
           const jadwalPadaHariItu = dataGuru.jadwal.filter(
-            (jadwal) => jadwal.hari === hariIzin && sameAcademicPeriod(jadwal, academicPeriodForDate(new Date(getTanggalKey(tanggalIzin) + "T00:00:00Z"))),
+            (jadwal) => jadwal.hari === hariIzin && sameAcademicPeriod(jadwal, academicPeriodForDate(new Date(getTanggalKey(tanggalIzin) + "T00:00:00Z"), starts)),
           );
 
           for (const jadwal of jadwalPadaHariItu) {

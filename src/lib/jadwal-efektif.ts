@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   HariMinggu,
   Prisma,
@@ -7,7 +8,7 @@ import {
 } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import { academicPeriodForDate } from "@/lib/academic-period";
+import { academicPeriodForDate, sameAcademicPeriod, type AcademicStart } from "@/lib/academic-period";
 
 const JADWAL_SELECT = {
   id: true,
@@ -137,6 +138,7 @@ export interface JadwalEfektifItem {
 
 type GetJadwalEfektifParams = {
   tanggal: Date;
+  academicStarts?: readonly AcademicStart[];
 
   /**
    * Isi ketika hanya ingin mengambil jadwal seorang guru.
@@ -334,6 +336,7 @@ function buatJadwalTukar({
 export async function getJadwalEfektif({
   tanggal: tanggalInput,
   userId,
+  academicStarts,
 }: GetJadwalEfektifParams): Promise<JadwalEfektifItem[]> {
   const tanggal = normalisasiTanggal(tanggalInput);
   const hari = getHariMinggu(tanggal);
@@ -342,7 +345,8 @@ export async function getJadwalEfektif({
     return [];
   }
 
-  const periode = academicPeriodForDate(tanggal);
+  const starts = academicStarts ?? await loadAcademicStarts();
+  const periode = academicPeriodForDate(tanggal,starts);
 
   const jadwalInduk = await prisma.jadwal.findMany({
     where: {
@@ -412,7 +416,9 @@ export async function getJadwalEfektif({
      * Bila salah satu jadwal atau guru sudah tidak aktif,
      * abaikan pertukaran dan tampilkan jadwal induknya.
      */
-    if (!jadwalValid(jadwalPengaju) || !jadwalValid(jadwalPenerima)) {
+    if (!jadwalValid(jadwalPengaju) || !jadwalValid(jadwalPenerima) ||
+        !sameAcademicPeriod(jadwalPengaju,academicPeriodForDate(tukar.tanggalJadwalPengaju,starts)) ||
+        !sameAcademicPeriod(jadwalPenerima,academicPeriodForDate(tukar.tanggalJadwalPenerima,starts))) {
       continue;
     }
 

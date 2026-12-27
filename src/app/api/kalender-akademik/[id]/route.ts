@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { ACADEMIC_START_PREFIX } from "@/lib/academic-period";
 
 // ─── PUT — edit event ─────────────────────────────────────────────────────────
 export async function PUT(
@@ -14,6 +15,9 @@ export async function PUT(
     const session = await auth();
     if (!session || session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (id.startsWith(ACADEMIC_START_PREFIX)) {
+      return NextResponse.json({error:"Ubah tanggal semester melalui Pengaturan Periode Akademik"}, {status:409});
     }
 
     const body = await req.json();
@@ -62,6 +66,9 @@ export async function DELETE(
     if (!session || session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (id.startsWith(ACADEMIC_START_PREFIX)) {
+      return NextResponse.json({error:"Ubah tanggal semester melalui Pengaturan Periode Akademik"}, {status:409});
+    }
 
     await prisma.kalenderAkademik.delete({ where: { id } });
     return NextResponse.json({ success: true });
@@ -70,3 +77,4 @@ export async function DELETE(
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
+

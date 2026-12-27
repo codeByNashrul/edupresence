@@ -1,9 +1,10 @@
+import { academicPeriodForDate } from "@/lib/academic-period";
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import {
   Role,
   StatusAbsensi,
   type HariMinggu,
-  type SemesterAkademik,
 } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
@@ -54,26 +55,6 @@ function getHariMinggu(tanggal: Date): HariMinggu | null {
   };
 
   return hariMap[tanggal.getUTCDay()] ?? null;
-}
-
-function getPeriodeAkademik(tanggal: Date): {
-  tahunAjaran: string;
-  semester: SemesterAkademik;
-} {
-  const tahun = tanggal.getUTCFullYear();
-  const bulan = tanggal.getUTCMonth() + 1;
-
-  if (bulan >= 7) {
-    return {
-      tahunAjaran: `${tahun}/${tahun + 1}`,
-      semester: "GANJIL",
-    };
-  }
-
-  return {
-    tahunAjaran: `${tahun - 1}/${tahun}`,
-    semester: "GENAP",
-  };
 }
 
 function hitungTidakHadir(total: number, hadir: number, terlambat: number) {
@@ -152,7 +133,8 @@ export async function GET(req: Request) {
     if (fakultatif) return NextResponse.json(fakultatif,{headers:{"Cache-Control":"no-store"}});
     const hariIni = getHariMinggu(tanggal);
 
-    const { tahunAjaran, semester } = getPeriodeAkademik(tanggal);
+    const academicStarts = await loadAcademicStarts();
+    const { tahunAjaran, semester } = academicPeriodForDate(tanggal,academicStarts);
 
     const isDashboardManajemen = memilikiRoleSession([
       Role.ADMIN,
@@ -211,6 +193,7 @@ export async function GET(req: Request) {
 
       const jadwalHariIni = await getJadwalEfektif({
         tanggal,
+        academicStarts,
         userId: session.user.id,
       });
 
@@ -586,6 +569,7 @@ export async function GET(req: Request) {
       hariIni && dapatMelihatSemuaJadwal
         ? await getJadwalEfektif({
             tanggal,
+            academicStarts,
           })
         : [];
 
@@ -702,3 +686,4 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }
+

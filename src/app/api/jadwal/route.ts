@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { Prisma, Role } from "@/generated/prisma/client";
 
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
     }
 
     const tanggal = todayJakarta();
-    const current = academicPeriodForDate(tanggal);
+    const current = academicPeriodForDate(tanggal, await loadAcademicStarts());
     const params = new URL(req.url).searchParams;
     const period = resolveAcademicPeriod(params.get("tahunAjaran"), params.get("semester"), current);
     if (!period) {
@@ -154,7 +155,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const period = resolveAcademicPeriod(tahunAjaran, semester, academicPeriodForDate(todayJakarta()));
+    const period = resolveAcademicPeriod(tahunAjaran, semester, academicPeriodForDate(todayJakarta(), await loadAcademicStarts()));
     if (!period) return NextResponse.json({ error: "Periode akademik tidak valid" }, { status: 400 });
     const jadwal = await prisma.jadwal.create({
       data: {

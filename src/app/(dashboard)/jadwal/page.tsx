@@ -132,7 +132,9 @@ export default function JadwalPage() {
 
   const canViewStatus =
     hasRole("ADMIN") || hasRole("PIMPINAN") || hasRole("PIKET");
-  const currentPeriod = currentAcademicPeriod();
+  const [currentPeriod, setCurrentPeriod] = useState<AcademicPeriod>(() => currentAcademicPeriod());
+  const [periodReady, setPeriodReady] = useState(false);
+  const [periodRetry, setPeriodRetry] = useState(0);
   const [selectedPeriod, setSelectedPeriod] = useState<AcademicPeriod>(() => currentAcademicPeriod());
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [scheduleError, setScheduleError] = useState("");
@@ -147,7 +149,7 @@ export default function JadwalPage() {
       return `${year}/${year + 1}`;
     }),
   ])).sort();
-  function refreshSchedules() { setLoading(true); setScheduleError(""); setRefreshVersion(version => version + 1); }
+  function refreshSchedules() { setLoading(true); setScheduleError(""); if (!periodReady) setPeriodRetry(n=>n+1); else setRefreshVersion(version => version + 1); }
 
   const [jadwal, setJadwal] = useState<Jadwal[]>([]);
   const [guru, setGuru] = useState<Guru[]>([]);
@@ -196,6 +198,26 @@ export default function JadwalPage() {
   useEffect(() => {
     if (sessionStatus !== "authenticated") return;
     const controller = new AbortController();
+    void fetch("/api/pengaturan/periode-akademik", {cache:"no-store",signal:controller.signal}).then(async response=>{
+      const data=await response.json();
+      if (!response.ok || !data.current) throw new Error(data.error ?? "Gagal membaca periode akademik");
+      if (!controller.signal.aborted) {
+        setCurrentPeriod(data.current);
+        setSelectedPeriod(data.current);
+        setPeriodReady(true);
+      }
+    }).catch(error=>{
+      if (!controller.signal.aborted) {
+        setScheduleError(error instanceof Error ? error.message : "Gagal membaca periode akademik");
+        setLoading(false);
+      }
+    });
+    return ()=>controller.abort();
+  },[sessionStatus,periodRetry]);
+
+  useEffect(() => {
+    if (sessionStatus !== "authenticated" || !periodReady) return;
+    const controller = new AbortController();
     const params = new URLSearchParams({ tahunAjaran: selectedPeriod.tahunAjaran, semester: selectedPeriod.semester });
     void (async () => {
       try {
@@ -213,7 +235,7 @@ export default function JadwalPage() {
       }
     })();
     return () => controller.abort();
-  }, [selectedPeriod.tahunAjaran, selectedPeriod.semester, refreshVersion, isAdmin, sessionStatus]);
+  }, [selectedPeriod.tahunAjaran, selectedPeriod.semester, refreshVersion, isAdmin, sessionStatus, periodReady]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -235,7 +257,7 @@ export default function JadwalPage() {
   }, [isAdmin]);
 
   function openTambah() {
-    if (!isAdmin) return;
+    if (!isAdmin || !periodReady) return;
     setEditData(null);
     setFormPeriod(selectedPeriod);
     setForm({
@@ -341,7 +363,7 @@ export default function JadwalPage() {
   }
 
   function openImportForm(mode: ImportMode) {
-    if (!isAdmin) return;
+    if (!isAdmin || !periodReady) return;
 
     setImportMode(mode);
     setImportFile(null);
@@ -532,13 +554,13 @@ export default function JadwalPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-[140px] flex-1 text-sm font-medium">
             Tahun Ajaran
-            <select className={inputCls + " mt-1"} value={selectedPeriod.tahunAjaran} onChange={e => { setLoading(true); setScheduleError(""); setSelectedPeriod({ ...selectedPeriod, tahunAjaran: e.target.value }); }}>
+            <select className={inputCls + " mt-1"} disabled={!periodReady} value={selectedPeriod.tahunAjaran} onChange={e => { setLoading(true); setScheduleError(""); setSelectedPeriod({ ...selectedPeriod, tahunAjaran: e.target.value }); }}>
               {yearOptions.map(year => <option key={year} value={year}>{year}</option>)}
             </select>
           </label>
           <label className="min-w-[140px] flex-1 text-sm font-medium">
             Semester
-            <select className={inputCls + " mt-1"} value={selectedPeriod.semester} onChange={e => { setLoading(true); setScheduleError(""); setSelectedPeriod({ ...selectedPeriod, semester: e.target.value as SemesterAkademik }); }}>
+            <select className={inputCls + " mt-1"} disabled={!periodReady} value={selectedPeriod.semester} onChange={e => { setLoading(true); setScheduleError(""); setSelectedPeriod({ ...selectedPeriod, semester: e.target.value as SemesterAkademik }); }}>
               <option value="GANJIL">Semester Ganjil</option>
               <option value="GENAP">Semester Genap</option>
             </select>
