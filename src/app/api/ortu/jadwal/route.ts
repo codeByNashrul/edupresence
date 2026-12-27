@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
@@ -20,7 +21,7 @@ export async function GET() {
     );
 
   const jadwal = await prisma.jadwal.findMany({
-    where: { kelasId: siswa.kelasId, aktif: true, ...currentAcademicPeriod() },
+    where: { kelasId: siswa.kelasId, aktif: true, ...currentAcademicPeriod(new Date(), await loadAcademicStarts()) },
     include: {
       guru: { include: { user: { select: { nama: true } } } },
       mataPelajaran: true,

@@ -1,3 +1,5 @@
+import { academicPeriodForDate, type AcademicStart } from "@/lib/academic-period";
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import {
   HariMinggu,
@@ -138,26 +140,6 @@ function getHariMinggu(tanggal: Date): HariMinggu | null {
   return hariMap[tanggal.getUTCDay()] ?? null;
 }
 
-function getPeriodeAkademik(tanggal: Date): {
-  tahunAjaran: string;
-  semester: SemesterAkademik;
-} {
-  const tahun = tanggal.getUTCFullYear();
-  const bulan = tanggal.getUTCMonth() + 1;
-
-  if (bulan >= 7) {
-    return {
-      tahunAjaran: `${tahun}/${tahun + 1}`,
-      semester: SemesterAkademik.GANJIL,
-    };
-  }
-
-  return {
-    tahunAjaran: `${tahun - 1}/${tahun}`,
-    semester: SemesterAkademik.GENAP,
-  };
-}
-
 function jadwalBertabrakan(
   mulaiA: string,
   selesaiA: string,
@@ -188,6 +170,7 @@ function validasiTanggalJadwal(
     tahunAjaran: string;
     semester: SemesterAkademik;
   },
+  starts: readonly AcademicStart[],
 ) {
   const hari = getHariMinggu(tanggal);
 
@@ -199,7 +182,7 @@ function validasiTanggalJadwal(
     return `Tanggal yang dipilih tidak sesuai dengan hari jadwal ${jadwal.hari}`;
   }
 
-  const periode = getPeriodeAkademik(tanggal);
+  const periode = academicPeriodForDate(tanggal,starts);
 
   if (
     jadwal.tahunAjaran !== periode.tahunAjaran ||
@@ -496,6 +479,7 @@ export async function POST(req: Request) {
     }
 
     const hasil = await prisma.$transaction(async (tx) => {
+      const starts = await loadAcademicStarts(tx);
       const [jadwalPengaju, jadwalPenerima] = await Promise.all([
         tx.jadwal.findFirst({
           where: {
@@ -541,6 +525,7 @@ export async function POST(req: Request) {
       const errorTanggalPengaju = validasiTanggalJadwal(
         tanggalPengaju,
         jadwalPengaju,
+        starts,
       );
 
       if (errorTanggalPengaju) {
@@ -550,6 +535,7 @@ export async function POST(req: Request) {
       const errorTanggalPenerima = validasiTanggalJadwal(
         tanggalPenerima,
         jadwalPenerima,
+        starts,
       );
 
       if (errorTanggalPenerima) {
@@ -675,9 +661,9 @@ export async function POST(req: Request) {
         throw new Error("PERTUKARAN_HARI_MINGGU");
       }
 
-      const periodePengaju = getPeriodeAkademik(tanggalPengaju);
+      const periodePengaju = academicPeriodForDate(tanggalPengaju,starts);
 
-      const periodePenerima = getPeriodeAkademik(tanggalPenerima);
+      const periodePenerima = academicPeriodForDate(tanggalPenerima,starts);
 
       const [semuaJadwalTanggalPengaju, semuaJadwalTanggalPenerima] =
         await Promise.all([
@@ -995,3 +981,4 @@ export async function POST(req: Request) {
     );
   }
 }
+

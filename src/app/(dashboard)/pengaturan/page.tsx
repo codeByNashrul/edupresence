@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import AcademicPeriodSettings from "@/components/AcademicPeriodSettings";
 import {
   Settings,
   MessageCircle,
@@ -79,32 +80,18 @@ export default function PengaturanPage() {
   const [sukses, setSukses] = useState(false);
   const [error, setError] = useState("");
 
-  async function fetchPengaturan() {
-    setLoading(true);
-    setError("");
-
-    try {
-      const res = await fetch("/api/pengaturan", {
-        cache: "no-store",
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error ?? "Gagal mengambil pengaturan");
-        return;
-      }
-
-      setForm(data);
-    } catch {
-      setError("Gagal terhubung ke server");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   useEffect(() => {
-    fetchPengaturan();
+    const controller = new AbortController();
+    void fetch("/api/pengaturan", {cache:"no-store",signal:controller.signal}).then(async res=>{
+      const data=await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Gagal mengambil pengaturan");
+      if (!controller.signal.aborted) setForm(data);
+    }).catch(error=>{
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Gagal terhubung ke server");
+    }).finally(()=>{
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return ()=>controller.abort();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -168,6 +155,8 @@ export default function PengaturanPage() {
           </p>
         </div>
       </div>
+
+      <AcademicPeriodSettings />
 
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Kehadiran harian */}
@@ -395,3 +384,4 @@ export default function PengaturanPage() {
     </div>
   );
 }
+

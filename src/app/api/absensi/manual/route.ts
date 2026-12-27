@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isPrismaUniqueConstraintError } from "@/lib/prisma-errors";
@@ -89,7 +90,7 @@ export async function POST(req: Request) {
       where: {
         id: jadwalId,
         aktif: true,
-        ...academicPeriodForDate(tanggal),
+        ...academicPeriodForDate(tanggal, await loadAcademicStarts()),
         guru: {
           user: {
             aktif: true,

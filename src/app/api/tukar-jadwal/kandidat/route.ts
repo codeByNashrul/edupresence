@@ -1,8 +1,9 @@
+import { academicPeriodForDate } from "@/lib/academic-period";
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import {
   HariMinggu,
   Role,
-  SemesterAkademik,
   StatusAbsensi,
   StatusTukarJadwal,
   TipeAbsensi,
@@ -61,26 +62,6 @@ function getHariMinggu(tanggal: Date): HariMinggu | null {
   };
 
   return hariMap[tanggal.getUTCDay()] ?? null;
-}
-
-function getPeriodeAkademik(tanggal: Date): {
-  tahunAjaran: string;
-  semester: SemesterAkademik;
-} {
-  const tahun = tanggal.getUTCFullYear();
-  const bulan = tanggal.getUTCMonth() + 1;
-
-  if (bulan >= 7) {
-    return {
-      tahunAjaran: `${tahun}/${tahun + 1}`,
-      semester: SemesterAkademik.GANJIL,
-    };
-  }
-
-  return {
-    tahunAjaran: `${tahun - 1}/${tahun}`,
-    semester: SemesterAkademik.GENAP,
-  };
 }
 
 function tanggalSama(a: Date, b: Date) {
@@ -226,9 +207,10 @@ export async function GET(req: Request) {
       );
     }
 
-    const periodePengaju = getPeriodeAkademik(tanggalPengaju);
+    const starts = await loadAcademicStarts();
+    const periodePengaju = academicPeriodForDate(tanggalPengaju, starts);
 
-    const periodePenerima = getPeriodeAkademik(tanggalPenerima);
+    const periodePenerima = academicPeriodForDate(tanggalPenerima,starts);
 
     const selectJadwal = {
       id: true,
@@ -817,3 +799,4 @@ export async function GET(req: Request) {
     );
   }
 }
+

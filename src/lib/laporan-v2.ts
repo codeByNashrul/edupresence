@@ -1,3 +1,4 @@
+import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   JenisIzin,
   Prisma,
@@ -325,6 +326,7 @@ function buildPegawaiWhere(
 
 async function getJadwalRange(dates: Date[]) {
   const result = [];
+  const academicStarts = dates.length ? await loadAcademicStarts() : [];
 
   // Hindari meledakkan koneksi DB jika custom range cukup panjang.
   const chunkSize = 6;
@@ -335,7 +337,7 @@ async function getJadwalRange(dates: Date[]) {
     const chunkResult = await Promise.all(
       chunk.map(async (tanggal) => ({
         tanggal,
-        jadwal: await getJadwalEfektif({ tanggal }),
+        jadwal: await getJadwalEfektif({ tanggal, academicStarts }),
       })),
     );
 
