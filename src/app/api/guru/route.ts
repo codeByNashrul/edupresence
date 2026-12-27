@@ -57,6 +57,7 @@ export async function GET() {
         rolesTambahan: true,
         guru: {
           select: {
+            id: true,
             sapaan: true,
           },
         },
@@ -74,6 +75,7 @@ export async function GET() {
       aktif: user.aktif,
       role: user.role,
       rolesTambahan: user.rolesTambahan,
+      guru: user.guru ? { id: user.guru.id } : null,
       sapaan: user.guru?.sapaan ?? null,
     }));
 

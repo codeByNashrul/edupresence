@@ -4,6 +4,7 @@ import { HariMinggu } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { dayJakarta, timeJakarta, todayJakarta } from "@/lib/time";
+import { academicPeriodForDate } from "@/lib/academic-period";
 
 function toMinutes(time: string) {
   const [jam, menit] = time.split(":").map(Number);
@@ -59,6 +60,7 @@ export async function GET() {
       where: {
         hari: hariSekarang as HariMinggu,
         aktif: true,
+        ...academicPeriodForDate(tanggal),
         guru: {
           user: {
             aktif: true,

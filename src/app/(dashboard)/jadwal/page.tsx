@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
+import { currentAcademicPeriod, sameAcademicPeriod, type AcademicPeriod, type SemesterAkademik } from "@/lib/academic-period";
 import {
   CalendarDays,
   Download,
@@ -25,6 +26,8 @@ const HARI_LIST = ["SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU"];
 
 interface Jadwal {
   id: string;
+  tahunAjaran: string;
+  semester: SemesterAkademik;
   hari: string;
   jamMulai: string;
   jamSelesai: string;
@@ -41,7 +44,7 @@ interface Jadwal {
 interface Guru {
   id: string;
   nama: string;
-  guru: { id: string };
+  guru: { id: string } | null;
 }
 interface Kelas {
   id: string;
@@ -62,24 +65,6 @@ type StatusManual = "HADIR" | "TERLAMBAT" | "IZIN" | "SAKIT" | "ALPHA";
 type ImportMode = "CREATE" | "REPLACE";
 
 type ImportRowStatus = "VALID" | "ERROR" | "DUPLIKAT";
-
-type SemesterAkademik = "GANJIL" | "GENAP";
-
-function getTahunAjaranSekarang() {
-  const now = new Date();
-  const tahun = now.getFullYear();
-  const bulan = now.getMonth() + 1;
-
-  const tahunMulai = bulan >= 7 ? tahun : tahun - 1;
-
-  return `${tahunMulai}/${tahunMulai + 1}`;
-}
-
-function getSemesterSekarang(): SemesterAkademik {
-  const bulan = new Date().getMonth() + 1;
-
-  return bulan >= 7 ? "GANJIL" : "GENAP";
-}
 
 interface ImportPreviewRow {
   rowNumber: number;
@@ -133,22 +118,11 @@ const selectArrow = (
 );
 
 export default function JadwalPage() {
-  const { data: session } = useSession();
-  const userRoles = useMemo(() => {
-    const roleUtama = session?.user?.role;
-
-    const rolesSession = Array.isArray(session?.user?.roles)
-      ? session.user.roles
-      : [];
-
-    return Array.from(
-      new Set(
-        [roleUtama, ...rolesSession].filter(
-          (item): item is string => typeof item === "string" && item.length > 0,
-        ),
-      ),
-    );
-  }, [session?.user?.role, session?.user?.roles]);
+  const { data: session, status: sessionStatus } = useSession();
+  const userRoles = [
+    session?.user?.role,
+    ...(Array.isArray(session?.user?.roles) ? session.user.roles : []),
+  ].filter((role): role is string => typeof role === "string" && role.length > 0);
 
   const hasRole = (targetRole: string) => userRoles.includes(targetRole);
 
@@ -158,10 +132,22 @@ export default function JadwalPage() {
 
   const canViewStatus =
     hasRole("ADMIN") || hasRole("PIMPINAN") || hasRole("PIKET");
-  const tahunAjaranBerjalan = getTahunAjaranSekarang();
-
-  const semesterBerjalan =
-    getSemesterSekarang() === "GANJIL" ? "Ganjil" : "Genap";
+  const currentPeriod = currentAcademicPeriod();
+  const [selectedPeriod, setSelectedPeriod] = useState<AcademicPeriod>(() => currentAcademicPeriod());
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [scheduleError, setScheduleError] = useState("");
+  const viewingCurrentPeriod = sameAcademicPeriod(selectedPeriod, currentPeriod);
+  const showAttendanceStatus = canViewStatus && viewingCurrentPeriod;
+  const showActions = isAdmin || (canInputStatus && viewingCurrentPeriod);
+  const startYear = Number(currentPeriod.tahunAjaran.split("/")[0]);
+  const yearOptions = Array.from(new Set([
+    selectedPeriod.tahunAjaran,
+    ...Array.from({ length: 9 }, (_, index) => {
+      const year = startYear - 6 + index;
+      return `${year}/${year + 1}`;
+    }),
+  ])).sort();
+  function refreshSchedules() { setLoading(true); setScheduleError(""); setRefreshVersion(version => version + 1); }
 
   const [jadwal, setJadwal] = useState<Jadwal[]>([]);
   const [guru, setGuru] = useState<Guru[]>([]);
@@ -189,13 +175,14 @@ export default function JadwalPage() {
   const [importError, setImportError] = useState("");
 
   const [tahunAjaranImport, setTahunAjaranImport] = useState(
-    getTahunAjaranSekarang(),
+    currentPeriod.tahunAjaran,
   );
 
   const [semesterImport, setSemesterImport] = useState<SemesterAkademik>(
-    getSemesterSekarang(),
+    currentPeriod.semester,
   );
 
+  const [formPeriod, setFormPeriod] = useState<AcademicPeriod>(selectedPeriod);
   const [form, setForm] = useState({
     guruId: "",
     kelasId: "",
@@ -206,34 +193,51 @@ export default function JadwalPage() {
     jamSelesai: "",
   });
 
-  async function fetchAll() {
-    setLoading(true);
-    const jadwalRes = await fetch("/api/jadwal");
-    const jadwalData = await jadwalRes.json();
-    setJadwal(Array.isArray(jadwalData) ? jadwalData : []);
+  useEffect(() => {
+    if (sessionStatus !== "authenticated") return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ tahunAjaran: selectedPeriod.tahunAjaran, semester: selectedPeriod.semester });
+    void (async () => {
+      try {
+        const response = await fetch(`/api/jadwal?${params}`, { cache: "no-store", signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data)) throw new Error(data.error ?? "Gagal memuat jadwal");
+        if (!controller.signal.aborted) { setJadwal(data); setScheduleError(""); }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setJadwal([]);
+          setScheduleError(error instanceof Error ? error.message : "Gagal memuat jadwal");
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [selectedPeriod.tahunAjaran, selectedPeriod.semester, refreshVersion, isAdmin, sessionStatus]);
 
-    if (isAdmin) {
-      const [g, k, m, r] = await Promise.all([
-        fetch("/api/guru").then((res) => res.json()),
-        fetch("/api/kelas").then((res) => res.json()),
-        fetch("/api/mata-pelajaran").then((res) => res.json()),
-        fetch("/api/ruangan").then((res) => res.json()),
-      ]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    const controller = new AbortController();
+    void Promise.all(["guru", "kelas", "mata-pelajaran", "ruangan"].map(async resource => {
+      const response = await fetch(`/api/${resource}`, { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw new Error("Gagal memuat referensi jadwal");
+      return response.json();
+    })).then(([g, k, m, r]) => {
+      if (controller.signal.aborted) return;
       setGuru(Array.isArray(g) ? g : []);
       setKelas(Array.isArray(k) ? k : []);
       setMapel(Array.isArray(m) ? m : []);
       setRuangan(Array.isArray(r) ? r : []);
-    }
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    fetchAll();
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Gagal memuat referensi jadwal");
+    });
+    return () => controller.abort();
   }, [isAdmin]);
 
   function openTambah() {
     if (!isAdmin) return;
     setEditData(null);
+    setFormPeriod(selectedPeriod);
     setForm({
       guruId: "",
       kelasId: "",
@@ -248,7 +252,7 @@ export default function JadwalPage() {
   }
 
   function openManualStatus(j: Jadwal) {
-    if (!canInputStatus) return;
+    if (!canInputStatus || !viewingCurrentPeriod || !sameAcademicPeriod(j, currentPeriod)) return;
 
     setManualJadwal(j);
     setManualStatus("HADIR");
@@ -259,6 +263,7 @@ export default function JadwalPage() {
   function openEdit(j: Jadwal) {
     if (!isAdmin) return;
     setEditData(j);
+    setFormPeriod({ tahunAjaran: j.tahunAjaran, semester: j.semester });
     setForm({
       guruId: j.guru.id,
       kelasId: j.kelas.id,
@@ -281,7 +286,7 @@ export default function JadwalPage() {
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ ...form, ...formPeriod }),
     });
     if (!res.ok) {
       const data = await res.json();
@@ -289,7 +294,7 @@ export default function JadwalPage() {
       return;
     }
     setShowForm(false);
-    fetchAll();
+    refreshSchedules();
   }
 
   async function handleManualSubmit(e: React.FormEvent) {
@@ -321,7 +326,7 @@ export default function JadwalPage() {
 
       setManualSuccess(data.message ?? "Status berhasil disimpan");
 
-      await fetchAll();
+      refreshSchedules();
 
       setTimeout(() => {
         setShowManualForm(false);
@@ -343,8 +348,8 @@ export default function JadwalPage() {
     setImportPreview(null);
     setImportError("");
 
-    setTahunAjaranImport(getTahunAjaranSekarang());
-    setSemesterImport(getSemesterSekarang());
+    setTahunAjaranImport(selectedPeriod.tahunAjaran);
+    setSemesterImport(selectedPeriod.semester);
 
     setShowImportForm(true);
   }
@@ -428,7 +433,9 @@ export default function JadwalPage() {
       setImportPreview(data);
 
       if (action === "commit") {
-        await fetchAll();
+        setLoading(true);
+        setSelectedPeriod(data.periode ?? { tahunAjaran: tahunAjaranImport, semester: semesterImport });
+        refreshSchedules();
       }
     } catch {
       setImportError("Gagal terhubung ke server");
@@ -439,12 +446,16 @@ export default function JadwalPage() {
 
   async function handleDelete(id: string) {
     if (!isAdmin) return;
-    if (!confirm("Yakin ingin menghapus jadwal ini?")) return;
-    await fetch(`/api/jadwal/${id}`, { method: "DELETE" });
-    fetchAll();
+    if (!confirm(`Nonaktifkan jadwal periode ${selectedPeriod.tahunAjaran} Semester ${selectedPeriod.semester === "GANJIL" ? "Ganjil" : "Genap"}?`)) return;
+    const params = new URLSearchParams(selectedPeriod);
+    try {
+      const res = await fetch(`/api/jadwal/${id}?${params}`, { method: "DELETE" });
+      if (!res.ok) throw new Error((await res.json()).error ?? "Gagal menonaktifkan jadwal");
+      refreshSchedules();
+    } catch (error) { setScheduleError(error instanceof Error ? error.message : "Gagal menonaktifkan jadwal"); }
   }
 
-  const jadwalHariIni = jadwal.filter((j) => j.hari === hariAktif);
+  const jadwalHariIni = jadwal.filter((j) => j.hari === hariAktif && sameAcademicPeriod(j, selectedPeriod));
   const jadwalPerKelas = jadwalHariIni.reduce(
     (acc, item) => {
       const n = item.kelas.nama;
@@ -471,9 +482,7 @@ export default function JadwalPage() {
               {canViewStatus ? "Jadwal Pelajaran" : "Jadwal Mata Pelajaran"}
             </h1>
             <p className="text-indigo-100/90 text-sm mt-1.5">
-              {canViewStatus
-                ? `Tahun Akademik ${tahunAjaranBerjalan} · Semester ${semesterBerjalan}`
-                : `Jadwal mengajar Tahun Akademik ${tahunAjaranBerjalan} · Semester ${semesterBerjalan}`}
+              Tahun Akademik {selectedPeriod.tahunAjaran} · Semester {selectedPeriod.semester === "GANJIL" ? "Ganjil" : "Genap"}
             </p>
           </div>
 
@@ -481,6 +490,7 @@ export default function JadwalPage() {
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
               <a
                 href="/api/jadwal/import/template"
+                download
                 className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-all hover:bg-white/20"
               >
                 <Download size={16} />
@@ -517,6 +527,27 @@ export default function JadwalPage() {
           )}
         </div>
       </div>
+
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-[140px] flex-1 text-sm font-medium">
+            Tahun Ajaran
+            <select className={inputCls + " mt-1"} value={selectedPeriod.tahunAjaran} onChange={e => { setLoading(true); setScheduleError(""); setSelectedPeriod({ ...selectedPeriod, tahunAjaran: e.target.value }); }}>
+              {yearOptions.map(year => <option key={year} value={year}>{year}</option>)}
+            </select>
+          </label>
+          <label className="min-w-[140px] flex-1 text-sm font-medium">
+            Semester
+            <select className={inputCls + " mt-1"} value={selectedPeriod.semester} onChange={e => { setLoading(true); setScheduleError(""); setSelectedPeriod({ ...selectedPeriod, semester: e.target.value as SemesterAkademik }); }}>
+              <option value="GANJIL">Semester Ganjil</option>
+              <option value="GENAP">Semester Genap</option>
+            </select>
+          </label>
+          {!viewingCurrentPeriod && <button type="button" className="rounded-xl border border-gray-200 px-3 py-2.5 text-sm font-semibold dark:border-gray-700" onClick={() => { setLoading(true); setScheduleError(""); setSelectedPeriod(currentPeriod); }}>Periode berjalan</button>}
+        </div>
+        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{viewingCurrentPeriod ? "Periode berjalan berdasarkan tanggal Jakarta." : `Menampilkan periode lain. Absensi dan monitoring tetap mengikuti ${currentPeriod.tahunAjaran} Semester ${currentPeriod.semester === "GANJIL" ? "Ganjil" : "Genap"}.`}</p>
+      </div>
+      {scheduleError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{scheduleError}<button type="button" onClick={refreshSchedules} className="font-semibold underline">Coba lagi</button></div>}
 
       {/* Hari tabs */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm p-2">
@@ -595,9 +626,9 @@ export default function JadwalPage() {
                       <col className="w-[200px]" />
                       <col className="w-[150px]" />
 
-                      {canViewStatus && <col className="w-[150px]" />}
+                      {showAttendanceStatus && <col className="w-[150px]" />}
 
-                      {canInputStatus && (
+                      {showActions && (
                         <col className={isAdmin ? "w-[260px]" : "w-[130px]"} />
                       )}
                     </colgroup>
@@ -613,12 +644,12 @@ export default function JadwalPage() {
                             </th>
                           ),
                         )}
-                        {canViewStatus && (
+                        {showAttendanceStatus && (
                           <th className="text-left px-4 py-3 font-semibold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
                             Status
                           </th>
                         )}
-                        {canInputStatus && (
+                        {showActions && (
                           <th className="text-left px-4 py-3 font-semibold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
                             Aksi
                           </th>
@@ -658,7 +689,7 @@ export default function JadwalPage() {
                               </p>
                             </td>
 
-                            {canViewStatus && (
+                            {showAttendanceStatus && (
                               <td className="px-4 py-3.5 align-middle">
                                 {j.absensiHariIni ? (
                                   <div>
@@ -716,9 +747,10 @@ export default function JadwalPage() {
                               </td>
                             )}
 
-                            {canInputStatus && (
+                            {showActions && (
                               <td className="px-4 py-3.5 align-middle">
                                 <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                  {viewingCurrentPeriod && (
                                   <button
                                     type="button"
                                     onClick={() => openManualStatus(j)}
@@ -737,6 +769,7 @@ export default function JadwalPage() {
                                     <CheckCircle2 size={11} />
                                     Status
                                   </button>
+                                  )}
 
                                   {isAdmin && (
                                     <>
@@ -928,6 +961,7 @@ export default function JadwalPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <a
                   href="/api/jadwal/import/template"
+                download
                   className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
                 >
                   <Download size={15} />
@@ -1202,7 +1236,7 @@ export default function JadwalPage() {
       )}
 
       {/* Modal input status absensi mengajar */}
-      {canInputStatus && showManualForm && manualJadwal && (
+      {canInputStatus && viewingCurrentPeriod && showManualForm && manualJadwal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-2xl w-full max-w-md">
             <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 dark:border-gray-800">
@@ -1375,6 +1409,9 @@ export default function JadwalPage() {
 
             {/* Modal body */}
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <p className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-800 dark:bg-indigo-950/30 dark:text-indigo-200">
+                Periode: {formPeriod.tahunAjaran} · Semester {formPeriod.semester === "GANJIL" ? "Ganjil" : "Genap"}
+              </p>
               {/* Hari */}
               <div>
                 <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
@@ -1444,7 +1481,7 @@ export default function JadwalPage() {
                     required
                   >
                     <option value="">Pilih guru</option>
-                    {guru.map((g) => (
+                    {guru.filter(g => g.guru).map((g) => (
                       <option key={g.id} value={g.guru?.id}>
                         {g.nama}
                       </option>
