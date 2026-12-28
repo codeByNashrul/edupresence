@@ -48,6 +48,12 @@ export function rolesInRange(
   }
   return [...result];
 }
+/** Report primary role at the start of the requested range, not the live role. */
+export function primaryRoleInRange(user: RoleHistoryState, from: string, to: string) {
+  return rolesInRange(user, from, to).find(
+    role => role === "GURU" || role === "STAFF",
+  ) ?? user.role;
+}
 export function matchesRoleScope(
   roles: readonly string[],
   scope: "guru" | "staff" | "semua",

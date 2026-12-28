@@ -154,8 +154,8 @@ export async function changeEmployeeRoles(
         actorId,
         tanggal,
         changedAt: now,
-        beforeRoles: current,
-        afterRoles: roles,
+        beforeRoles: [target.role, ...current.filter(r => r !== target.role)],
+        afterRoles: [roleStorage(roles).role, ...roleStorage(roles).rolesTambahan],
       },
     });
   }

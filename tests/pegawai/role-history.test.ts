@@ -4,6 +4,7 @@ import {
   rolesOnDate,
   rolesInRange,
   matchesRoleScope,
+  primaryRoleInRange,
 } from "../../src/lib/employee-role-history";
 import {
   assertActiveGuruIds,
@@ -83,4 +84,11 @@ test("schedule write guard rejects historical profile and accepts only live Guru
   assert.match(JSON.stringify(query), /GURU/);
   n = 0;
   await assert.rejects(assertActiveGuruIds(tx, ["g"]), ScheduleRoleError);
+});
+
+test("historical primary label no longer follows live role", () => {
+  assert.equal(primaryRoleInRange(user,"2026-12-15","2026-12-15"),"GURU");
+  assert.equal(primaryRoleInRange(user,"2026-12-28","2026-12-28"),"GURU");
+  assert.equal(primaryRoleInRange(user,"2026-12-29","2026-12-29"),"STAFF");
+  assert.equal(primaryRoleInRange({role:"STAFF",rolesTambahan:["GURU"]},"2026-12-15","2026-12-15"),"STAFF");
 });

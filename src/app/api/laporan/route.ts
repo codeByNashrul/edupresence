@@ -1,4 +1,4 @@
-import { roleHistorySelect, rolesInRange, rolesOnDate, type RoleHistoryState } from "@/lib/employee-role-history";
+import { roleHistorySelect, rolesInRange, rolesOnDate, primaryRoleInRange, type RoleHistoryState } from "@/lib/employee-role-history";
 import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -345,7 +345,7 @@ export async function GET(req: Request) {
         return {
           nama: user.nama,
           nip: user.nip,
-          role: rolesInRange(historical(user.id,user),getTanggalKey(from),getTanggalKey(to)).includes(user.role) ? user.role : rolesInRange(historical(user.id,user),getTanggalKey(from),getTanggalKey(to)).includes("GURU") ? "GURU" : "STAFF",
+          role: primaryRoleInRange(historical(user.id,user),getTanggalKey(from),getTanggalKey(to)),
 
           hadir: rekap.hadir,
           terlambat: rekap.terlambat,
@@ -704,7 +704,7 @@ export async function GET(req: Request) {
       return {
         nama: user.nama,
         nip: user.nip,
-        role: user.role,
+        role: primaryRoleInRange(historical(user.id,user),getTanggalKey(from),getTanggalKey(to)),
 
         // Mengikuti struktur frontend yang sudah ada:
         // hadir       = sudah scan pulang

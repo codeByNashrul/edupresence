@@ -1,4 +1,4 @@
-import { roleHistorySelect, rolesInRange, rolesOnDate, matchesRoleScope } from "@/lib/employee-role-history";
+import { roleHistorySelect, rolesInRange, rolesOnDate, matchesRoleScope, primaryRoleInRange } from "@/lib/employee-role-history";
 import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   JenisIzin,
@@ -805,7 +805,7 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
       nama: user.nama,
       nip: user.nip,
 
-      roleUtama: rangeRoles(user).includes(user.role) ? user.role : isGuru ? Role.GURU : Role.STAFF,
+      roleUtama: primaryRoleInRange(user, dateKey(from), dateKey(to)),
 
       roles: {
         guru: isGuru,
