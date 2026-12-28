@@ -1,0 +1,57 @@
+name: Employee role acceptance
+on:
+  push:
+    branches: [feat/employee-role-transition-history]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: edu_test
+          POSTGRES_PASSWORD: edu_test
+          POSTGRES_DB: edupresence_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U edu_test -d edupresence_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://edu_test:edu_test@127.0.0.1:5432/edupresence_test
+      DIRECT_URL: postgresql://edu_test:edu_test@127.0.0.1:5432/edupresence_test
+      EDU_INTEGRATION_TEST: "1"
+      EDU_TEST_MARKER: role-history-acceptance
+      PGPASSWORD: edu_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Recreate pre-transition schema in disposable database
+        run: |
+          git show 69da7b5f50660644dee1f9900cd3f44f387c37fd:prisma/schema.prisma > prisma/.acceptance-baseline.prisma
+          npx prisma db push --schema prisma/.acceptance-baseline.prisma --skip-generate
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261006210000_absensi_unique_guards/migration.sql
+          for migration in 0_init 20260723220000_create_role_enum 20260723230000_add_piket_role 20261006210000_absensi_unique_guards 20261213065323_efektif_fakultatif; do
+            npx prisma migrate resolve --applied "$migration"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE TABLE public.edu_integration_guard(marker text NOT NULL); INSERT INTO public.edu_integration_guard VALUES ('role-history-acceptance');"
+          npx tsx tests/pegawai/role-history.integration.ts --seed-baseline
+      - name: Apply real migration and verify preservation
+        run: |
+          npx prisma migrate deploy
+          npx prisma migrate status
+          npx tsx tests/pegawai/role-history.integration.ts
+      - name: Regression tests
+        run: |
+          npx tsc --noEmit
+          npx tsx --test tests/pegawai/*.test.ts tests/jadwal/*.test.ts tests/fakultatif/*.test.ts
