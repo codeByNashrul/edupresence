@@ -875,6 +875,7 @@ export default function LaporanPage() {
             </div>
           </div>
         </div>
+        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">Kelompok dan peran mengikuti tanggal laporan. Pegawai yang berganti peran dapat tercatat pada kedua kelompok di hari perubahan.</p>
       </section>
 
       {error && (

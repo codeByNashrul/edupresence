@@ -1,6 +1,7 @@
+import { assertActiveGuruIds, ScheduleRoleError } from "@/lib/schedule-role-guard";
 import ExcelJS from "exceljs";
 import { NextResponse } from "next/server";
-import type { HariMinggu, Prisma, SemesterAkademik } from "@/generated/prisma/client";
+import { type HariMinggu, Prisma, type SemesterAkademik } from "@/generated/prisma/client";
 
 import { prisma } from "@/lib/prisma";
 
@@ -696,6 +697,7 @@ export async function POST(req: Request) {
     }));
 
     const commitResult = await prisma.$transaction(async (tx) => {
+      await assertActiveGuruIds(tx,data.map(row=>row.guruId));
       let replaced = 0;
 
       if (mode === "REPLACE") {
@@ -721,7 +723,7 @@ export async function POST(req: Request) {
         imported: buatJadwalBaru.count,
         replaced,
       };
-    });
+    }, {isolationLevel:"Serializable"});
 
     const commitSummary = {
       ...summary,
@@ -748,6 +750,8 @@ export async function POST(req: Request) {
       rows: previewRows,
     });
   } catch (error) {
+    if (error instanceof ScheduleRoleError) return NextResponse.json({error:error.message},{status:409});
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({error:"Data berubah bersamaan. Muat ulang dan coba lagi."},{status:409});
     console.error("IMPORT_JADWAL_ERROR:", error);
 
     return NextResponse.json(

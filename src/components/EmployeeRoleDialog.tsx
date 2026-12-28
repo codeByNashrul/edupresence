@@ -44,7 +44,7 @@ export default function EmployeeRoleDialog({ target, onClose, onSaved }: {
           <option value="">Pilih sapaan</option><option value="USTADZ">Ustadz</option><option value="USTADZAH">Ustadzah</option>
         </select>
       </label>}
-      <p className="rounded-xl bg-gray-100 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">Akun dan data absensi tetap sama. Peran dengan riwayat atau penugasan tidak dapat dilepas. Laporan dinamis menggunakan peran saat ini; periksa rekap setelah perubahan.</p>
+      <p className="rounded-xl bg-gray-100 p-3 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300">Hak akses berubah segera. Riwayat akun, profil guru dan absensi tetap tersimpan. Laporan sebelum hari perubahan memakai peran lama; pada hari perubahan kedua peran dapat tercatat. Penugasan Guru aktif harus dialihkan terlebih dahulu.</p>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" disabled={busy} onClick={onClose} className="rounded-xl border border-gray-300 px-4 py-2 text-sm dark:border-gray-700">Batal</button>

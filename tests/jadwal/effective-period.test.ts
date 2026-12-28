@@ -6,7 +6,7 @@ const base = {
   guruId: "g", kelasId: "k", mataPelajaranId: "m", ruanganId: "r",
   hari: "SENIN", jamMulai: "07:10", jamSelesai: "08:20", aktif: true,
   tahunAjaran: "2026/2027",
-  guru: { id: "g", userId: "u", sapaan: null, user: { id: "u", nama: "Guru", noWa: null, aktif: true } },
+  guru: { id: "g", userId: "u", sapaan: null, user: { id: "u", nama: "Guru", noWa: null, aktif: true, role: "GURU", rolesTambahan: [] } },
   kelas: { id: "k", nama: "IX-A" },
   mataPelajaran: { id: "m", nama: "IPA" },
   ruangan: { id: "r", nama: "Kelas IX-A" },
@@ -51,4 +51,14 @@ test("persisted semester marker is read by the effective schedule, without data 
   assert.deepEqual(prior.map(row=>row.jadwalId),["old"]);
   assert.deepEqual(after.map(row=>row.jadwalId),["new"]);
   markers=[];
+});
+
+test("retained profile is excluded from live KBM and kept for historical reporting",async()=>{
+  const {getJadwalEfektif}=await import("../../src/lib/jadwal-efektif");
+  base.guru.user.role="STAFF";
+  try {
+    const tanggal=new Date("2026-12-21T00:00:00Z");
+    assert.equal((await getJadwalEfektif({tanggal})).length,0);
+    assert.deepEqual((await getJadwalEfektif({tanggal,historicalReport:true})).map(r=>r.jadwalId),["old"]);
+  } finally {base.guru.user.role="GURU";}
 });

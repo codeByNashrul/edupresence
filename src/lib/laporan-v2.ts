@@ -1,3 +1,4 @@
+import { roleHistorySelect, rolesInRange, rolesOnDate, matchesRoleScope, primaryRoleInRange } from "@/lib/employee-role-history";
 import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   JenisIzin,
@@ -265,63 +266,8 @@ function combineCounts(target: StatusCounts, source: StatusCounts) {
   }
 }
 
-function hasRole(
-  user: {
-    role: Role;
-    rolesTambahan: Role[];
-  },
-  role: Role,
-) {
-  return user.role === role || user.rolesTambahan.includes(role);
-}
-
-function buildPegawaiWhere(
-  scope: ScopePegawai,
-  userId?: string | null,
-): Prisma.UserWhereInput {
-  const roleFilter: Prisma.UserWhereInput =
-    scope === "guru"
-      ? {
-          OR: [
-            { role: Role.GURU },
-            {
-              rolesTambahan: {
-                has: Role.GURU,
-              },
-            },
-          ],
-        }
-      : scope === "staff"
-        ? {
-            OR: [
-              { role: Role.STAFF },
-              {
-                rolesTambahan: {
-                  has: Role.STAFF,
-                },
-              },
-            ],
-          }
-        : {
-            OR: [
-              {
-                role: {
-                  in: [Role.GURU, Role.STAFF],
-                },
-              },
-              {
-                rolesTambahan: {
-                  hasSome: [Role.GURU, Role.STAFF],
-                },
-              },
-            ],
-          };
-
-  return {
-    aktif: true,
-    ...(userId ? { id: userId } : {}),
-    ...roleFilter,
-  };
+function buildPegawaiWhere(userId?: string | null): Prisma.UserWhereInput {
+  return { aktif: true, ...(userId ? { id: userId } : {}), OR: [{ role: { in: [Role.GURU,Role.STAFF] } }, { rolesTambahan: { hasSome: [Role.GURU,Role.STAFF] } }] };
 }
 
 async function getJadwalRange(dates: Date[]) {
@@ -337,7 +283,7 @@ async function getJadwalRange(dates: Date[]) {
     const chunkResult = await Promise.all(
       chunk.map(async (tanggal) => ({
         tanggal,
-        jadwal: await getJadwalEfektif({ tanggal, academicStarts }),
+        jadwal: await getJadwalEfektif({ tanggal, academicStarts, historicalReport: true }),
       })),
     );
 
@@ -365,19 +311,26 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
 
   const hasEffectivePeriod = from.getTime() <= effectiveTo.getTime();
 
-  const pegawai = await prisma.user.findMany({
-    where: buildPegawaiWhere(scope, params.userId),
+  const candidates = await prisma.user.findMany({
+    where: buildPegawaiWhere(params.userId),
     select: {
       id: true,
       nama: true,
       nip: true,
       role: true,
       rolesTambahan: true,
+      roleTransitions: roleHistorySelect,
     },
     orderBy: {
       nama: "asc",
     },
   });
+
+  const rangeRoles = (user: typeof candidates[number]) => rolesInRange(user, dateKey(from), dateKey(to));
+  const pegawai = candidates.filter(user => matchesRoleScope(rangeRoles(user), scope));
+  const employeesById = new Map(pegawai.map(user => [user.id, user]));
+  const inScopeOn = (user: typeof candidates[number], key: string) => matchesRoleScope(rolesOnDate(user,key), scope);
+  const guruOn = (user: typeof candidates[number], key: string) => rolesOnDate(user,key).includes("GURU") && inScopeOn(user,key);
 
   if (params.userId && pegawai.length === 0) {
     throw new Error("PEGAWAI_NOT_FOUND");
@@ -457,14 +410,14 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
 
   // Read published EF periods and their current assignments in one consistent snapshot.
   // Do not use regular workdays here: EF assignments can fall on weekends/holidays.
-  const { periods, assignments } = await prisma.$transaction(async (tx) => {
+  const { periods, assignments: rawAssignments } = await prisma.$transaction(async (tx) => {
     const periods = await tx.periodeFakultatif.findMany({
       where: { status: "PUBLISHED", tanggalMulai: { lte: to }, tanggalSelesai: { gte: from } },
     });
     const assignments = await tx.penugasanFakultatif.findMany({
       where: {
         userId: { in: userIds },
-        user: { aktif: true, OR: [{ role: Role.GURU }, { rolesTambahan: { has: Role.GURU } }] },
+        user: { aktif: true },
         shift: { aktif: true, periodeId: { in: periods.map(p => p.id) }, tanggal: { gte: from, lte: to } },
       },
       include: { shift: { include: { periode: true } }, absensi: true },
@@ -472,6 +425,10 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
     });
     return { periods, assignments };
   }, { isolationLevel: "RepeatableRead" });
+  const assignments = rawAssignments.filter(p => {
+    const user = employeesById.get(p.userId);
+    return !!user && guruOn(user,dateKey(p.shift.tanggal));
+  });
   const efDates = efDateKeys(enumerateDates(from, to), periods);
   const assignmentsPerDay = assignmentCounts(assignments.map(p => ({ userId: p.userId, tanggal: dateKey(p.shift.tanggal) })));
 
@@ -641,7 +598,7 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
 
   for (const day of jadwalRange) {
     for (const jadwal of day.jadwal) {
-      if (!selectedUserIds.has(jadwal.guru.userId)) {
+      if (!selectedUserIds.has(jadwal.guru.userId) || !guruOn(employeesById.get(jadwal.guru.userId)!,dateKey(day.tanggal))) {
         continue;
       }
 
@@ -682,14 +639,15 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
       tanggal: string;
       status: StatusLaporan;
       waktuScan: string | null;
+      roles?: { guru: boolean; staff: boolean };
     }> = [];
 
     for (const tanggal of workingDates) {
       const tanggalKey = dateKey(tanggal);
       const key = `${user.id}:${tanggalKey}`;
 
-      if (!regularAttendanceRequired(
-        efDates.has(tanggalKey), [user.role, ...user.rolesTambahan],
+      if (!inScopeOn(user,tanggalKey) || !regularAttendanceRequired(
+        efDates.has(tanggalKey), rolesOnDate(user,tanggalKey),
         assignmentsPerDay.get(key) ?? 0,
       )) continue;
       const absensi = berangkatMap.get(key);
@@ -708,6 +666,7 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
         tanggal: tanggalKey,
         status,
         waktuScan: absensi ? absensi.waktuScan.toISOString() : null,
+        roles: { guru: rolesOnDate(user,tanggalKey).includes("GURU"), staff: rolesOnDate(user,tanggalKey).includes("STAFF") },
       });
     }
 
@@ -838,15 +797,15 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
     totalExpectedTeachingMinutes += expectedTeachingMinutes;
     totalCompletedTeachingMinutes += completedTeachingMinutes;
 
-    const isGuru = hasRole(user, Role.GURU);
-    const isStaff = hasRole(user, Role.STAFF);
+    const isGuru = rangeRoles(user).includes(Role.GURU);
+    const isStaff = rangeRoles(user).includes(Role.STAFF);
 
     return {
       userId: user.id,
       nama: user.nama,
       nip: user.nip,
 
-      roleUtama: user.role,
+      roleUtama: primaryRoleInRange(user, dateKey(from), dateKey(to)),
 
       roles: {
         guru: isGuru,
@@ -977,7 +936,6 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
     };
   });
 
-  const employeesById = new Map(pegawai.map(user => [user.id, user]));
   const shiftRows: ReportShift[] = assignments.map(p => {
     const user = employeesById.get(p.userId)!;
     const tanggal = dateKey(p.shift.tanggal);
@@ -1014,10 +972,10 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
   const totalCompletedTeachingSlots =
     overallMengajar.HADIR + overallMengajar.TERLAMBAT;
 
-  const jumlahGuru = pegawai.filter((user) => hasRole(user, Role.GURU)).length;
+  const jumlahGuru = pegawai.filter((user) => rangeRoles(user).includes(Role.GURU)).length;
 
   const jumlahStaff = pegawai.filter((user) =>
-    hasRole(user, Role.STAFF),
+    rangeRoles(user).includes(Role.STAFF),
   ).length;
 
   return {
@@ -1168,10 +1126,10 @@ export async function getLaporanV2(params: LaporanV2Params, now = new Date()) {
     })),
 
     meta: {
-      pegawaiBasis: "CURRENT_ACTIVE_GURU_STAFF",
+      pegawaiBasis: "ACTIVE_EMPLOYEES_ROLE_HISTORY_BY_DATE",
 
       teachingSource: "JADWAL_EFEKTIF_NON_EF",
-      fakultatifBasis: "CURRENT_ACTIVE_GURU_PUBLISHED_ASSIGNMENTS",
+      fakultatifBasis: "ACTIVE_EMPLOYEE_ROLE_HISTORY_PUBLISHED_ASSIGNMENTS",
 
       jpPerPertemuan: JP_PER_PERTEMUAN,
 

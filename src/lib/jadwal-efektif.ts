@@ -1,3 +1,4 @@
+import { hasGuruRole } from "@/lib/employee-role-history";
 import { loadAcademicStarts } from "@/lib/academic-period-store";
 import {
   HariMinggu,
@@ -37,6 +38,8 @@ const JADWAL_SELECT = {
           nama: true,
           noWa: true,
           aktif: true,
+          role: true,
+          rolesTambahan: true,
         },
       },
     },
@@ -139,6 +142,8 @@ export interface JadwalEfektifItem {
 type GetJadwalEfektifParams = {
   tanggal: Date;
   academicStarts?: readonly AcademicStart[];
+  /** Historical reports use role history separately, never authorize a scan with it. */
+  historicalReport?: boolean;
 
   /**
    * Isi ketika hanya ingin mengambil jadwal seorang guru.
@@ -182,8 +187,8 @@ function getHariMinggu(tanggal: Date): HariMinggu | null {
   return hariMap[tanggal.getUTCDay()] ?? null;
 }
 
-function jadwalValid(jadwal: JadwalDetail) {
-  return jadwal.aktif && jadwal.guru.user.aktif;
+function jadwalValid(jadwal: JadwalDetail, historicalReport: boolean) {
+  return jadwal.aktif && jadwal.guru.user.aktif && (historicalReport || hasGuruRole(jadwal.guru.user));
 }
 
 function buatJadwalInduk(
@@ -337,6 +342,7 @@ export async function getJadwalEfektif({
   tanggal: tanggalInput,
   userId,
   academicStarts,
+  historicalReport = false,
 }: GetJadwalEfektifParams): Promise<JadwalEfektifItem[]> {
   const tanggal = normalisasiTanggal(tanggalInput);
   const hari = getHariMinggu(tanggal);
@@ -416,7 +422,7 @@ export async function getJadwalEfektif({
      * Bila salah satu jadwal atau guru sudah tidak aktif,
      * abaikan pertukaran dan tampilkan jadwal induknya.
      */
-    if (!jadwalValid(jadwalPengaju) || !jadwalValid(jadwalPenerima) ||
+    if (!jadwalValid(jadwalPengaju, historicalReport) || !jadwalValid(jadwalPenerima, historicalReport) ||
         !sameAcademicPeriod(jadwalPengaju,academicPeriodForDate(tukar.tanggalJadwalPengaju,starts)) ||
         !sameAcademicPeriod(jadwalPenerima,academicPeriodForDate(tukar.tanggalJadwalPenerima,starts))) {
       continue;
@@ -474,7 +480,7 @@ export async function getJadwalEfektif({
   }
 
   const jadwalIndukEfektif = jadwalInduk
-    .filter(jadwalValid)
+    .filter(jadwal => jadwalValid(jadwal,historicalReport))
     .filter((jadwal) => !jadwalYangDihapus.has(jadwal.id))
     .map((jadwal) => buatJadwalInduk(jadwal, tanggal, hari));
 

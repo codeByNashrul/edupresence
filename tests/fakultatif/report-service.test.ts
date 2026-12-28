@@ -5,7 +5,7 @@ import type { Role, Prisma } from "../../src/generated/prisma/client";
 const date = (s: string) => new Date(s + "T00:00:00Z");
 const now = new Date("2026-12-16T12:00:00+07:00");
 const from = "2026-12-14", to = "2026-12-20";
-const employee = (id: string, role: Role, rolesTambahan: Role[] = [], aktif = true) => ({ id, nama: id, nip: id, role, rolesTambahan, aktif });
+const employee = (id: string, role: Role, rolesTambahan: Role[] = [], aktif = true, roleTransitions: {id:number;tanggal:Date;beforeRoles:Role[];afterRoles:Role[]}[] = []) => ({ id, nama: id, nip: id, role, rolesTambahan, aktif, roleTransitions });
 const employees = [
   employee("guru", "GURU"), employee("idle", "GURU"), employee("dual", "STAFF", ["GURU"]),
   employee("dual-idle", "GURU", ["STAFF"]), employee("staff", "STAFF"), employee("inactive", "GURU", [], false),
@@ -110,4 +110,22 @@ test("shared RBAC checks live employee roles, inactive/revoked users and parent 
   for (const id of ["admin", "pimpinan", "staff-manager"]) assert.equal(await reportAccessStatus({user:{id, role:"STAFF"}}), 200);
   for (const id of ["guru", "staff", "revoked", "inactive-admin", "missing"]) assert.equal(await reportAccessStatus({user:{id, role:"ADMIN"}}), 403);
   assert.equal(await reportAccessStatus({user:{id:"admin",role:"ORTU"}}), 403);
+});
+
+test("demoted teacher remains in historic EF and KBM reports, but not future Guru scope", async () => {
+  const {getLaporanV2}=await import("../../src/lib/laporan-v2");
+  const target=employees.find(u=>u.id==="guru")!;
+  target.role="STAFF";
+  target.roleTransitions=[{id:1,tanggal:date("2026-12-17"),beforeRoles:["GURU"],afterRoles:["STAFF"]}];
+  try {
+    const historical=await getLaporanV2({periode:"custom",from:"2026-12-14",to:"2026-12-16",scope:"guru",userId:"guru"},new Date("2026-12-19T12:00:00+07:00"));
+    assert.equal(historical.pegawai[0].mengajar.pertemuanTerjadwal,1);
+    assert.equal(historical.fakultatif.summary.total,2);
+    assert.deepEqual(historical.pegawai[0].roles,{guru:true,staff:false});
+    const next=await getLaporanV2({periode:"harian",tanggal:"2026-12-18",scope:"staff",userId:"guru"},new Date("2026-12-19T12:00:00+07:00"));
+    assert.deepEqual(next.pegawai[0].roles,{guru:false,staff:true});
+    assert.equal(next.pegawai[0].kehadiran.hariKerjaSeharusnya,1);
+    assert.equal(next.fakultatif.summary.total,0);
+    await assert.rejects(getLaporanV2({periode:"harian",tanggal:"2026-12-18",scope:"guru",userId:"guru"},new Date("2026-12-19T12:00:00+07:00")),/PEGAWAI_NOT_FOUND/);
+  } finally {target.role="GURU";target.roleTransitions=[];}
 });
