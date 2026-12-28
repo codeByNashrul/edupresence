@@ -35,7 +35,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # Existing lockfile predates a transitive optional peer update; do not rewrite it in CI.
+      - run: npm ci --legacy-peer-deps
       - name: Recreate pre-transition schema in disposable database
         run: |
           git show 69da7b5f50660644dee1f9900cd3f44f387c37fd:prisma/schema.prisma > prisma/.acceptance-baseline.prisma
