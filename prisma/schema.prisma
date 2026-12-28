@@ -27,6 +27,7 @@ model User {
   absensiYangDicatat Absensi[]       @relation("AbsensiDicatatOleh")
   catatanHarian      CatatanHarian[]
   guru               Guru?
+  roleTransitions    EmployeeRoleTransition[]
   izin               Izin[]
   kegiatanStaff      KegiatanStaff[]
   pengumuman         Pengumuman[]
@@ -40,6 +41,21 @@ model User {
   auditFakultatif     AuditFakultatif[]
 
   @@map("users")
+}
+
+// Append-only role changes. Existing accounts keep their first observed role as baseline.
+model EmployeeRoleTransition {
+  id           Int      @id @default(autoincrement())
+  userId       String
+  actorId      String
+  tanggal      DateTime @db.Date
+  changedAt    DateTime @default(now())
+  beforeRoles  Role[]
+  afterRoles   Role[]
+  user         User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, tanggal, id])
+  @@map("employee_role_transitions")
 }
 
 model UserOrtu {

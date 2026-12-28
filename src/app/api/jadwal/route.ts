@@ -1,3 +1,4 @@
+import { assertActiveGuruIds, ScheduleRoleError } from "@/lib/schedule-role-guard";
 import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { Prisma, Role } from "@/generated/prisma/client";
@@ -157,33 +158,38 @@ export async function POST(req: Request) {
 
     const period = resolveAcademicPeriod(tahunAjaran, semester, academicPeriodForDate(todayJakarta(), await loadAcademicStarts()));
     if (!period) return NextResponse.json({ error: "Periode akademik tidak valid" }, { status: 400 });
-    const jadwal = await prisma.jadwal.create({
-      data: {
-        guruId,
-        kelasId,
-        mataPelajaranId,
-        ruanganId,
-        hari,
-        jamMulai,
-        jamSelesai,
-        ...period,
-      },
-      include: {
-        guru: {
-          include: {
-            user: { omit: { password: true } },
-          },
+    const jadwal = await prisma.$transaction(async tx => {
+      await assertActiveGuruIds(tx,[guruId]);
+      return tx.jadwal.create({
+        data: {
+          guruId,
+          kelasId,
+          mataPelajaranId,
+          ruanganId,
+          hari,
+          jamMulai,
+          jamSelesai,
+          ...period,
         },
-        kelas: true,
-        mataPelajaran: true,
-        ruangan: true,
-      },
-    });
+        include: {
+          guru: {
+            include: {
+              user: { omit: { password: true } },
+            },
+          },
+          kelas: true,
+          mataPelajaran: true,
+          ruangan: true,
+        },
+      });
+    }, {isolationLevel:"Serializable"});
 
     return NextResponse.json(jadwal, {
       status: 201,
     });
   } catch (error) {
+    if (error instanceof ScheduleRoleError) return NextResponse.json({error:error.message},{status:409});
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({error:"Data berubah bersamaan. Muat ulang dan coba lagi."},{status:409});
     console.error("JADWAL_POST_ERROR:", error);
 
     return NextResponse.json({ error: "Server error" }, { status: 500 });

@@ -1105,7 +1105,7 @@ export async function GET(req: Request) {
           attendanceDetailNo++,
           pegawai.nama,
           pegawai.nip,
-          roleLabel(pegawai.roles),
+          roleLabel(detail.roles ?? pegawai.roles),
           detail.tanggal,
           STATUS_LABEL[detail.status] ?? detail.status,
           scanTime,

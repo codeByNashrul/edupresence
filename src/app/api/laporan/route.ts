@@ -1,3 +1,4 @@
+import { roleHistorySelect, rolesInRange, rolesOnDate, type RoleHistoryState } from "@/lib/employee-role-history";
 import { loadAcademicStarts } from "@/lib/academic-period-store";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -129,26 +130,31 @@ export async function GET(req: Request) {
     // Legacy response shape retained; exclude EF obligations consistently with V2.
     const from = new Date(getTanggalKey(tanggalMulai) + "T00:00:00Z");
     const to = new Date(getTanggalKey(tanggalSelesai) + "T00:00:00Z");
-    const { periods, assignments } = await prisma.$transaction(async tx => {
+    const { periods, assignments, roleUsers } = await prisma.$transaction(async tx => {
       const periods = await tx.periodeFakultatif.findMany({
         where: { status: "PUBLISHED", tanggalMulai: { lte: to }, tanggalSelesai: { gte: from } },
       });
-      const assignments = await tx.penugasanFakultatif.findMany({
+      const roleUsers = await tx.user.findMany({ where: {aktif:true,role:{in:["GURU","STAFF"]}}, select:{id:true,role:true,rolesTambahan:true,roleTransitions:roleHistorySelect} });
+      const roleById = new Map(roleUsers.map(u=>[u.id,u]));
+      const rawAssignments = await tx.penugasanFakultatif.findMany({
         where: {
           shift: { aktif: true, periodeId: { in: periods.map(p => p.id) }, tanggal: { gte: from, lte: to } },
-          user: { aktif: true, OR: [{ role: "GURU" }, { rolesTambahan: { has: "GURU" } }] },
+          user: { aktif: true },
         },
         select: { userId: true, shift: { select: { tanggal: true } } },
       });
-      return { periods, assignments };
+      const assignments = rawAssignments.filter(p=>{const u=roleById.get(p.userId);return !!u && rolesOnDate(u,getTanggalKey(p.shift.tanggal)).includes("GURU");});
+      return { periods, assignments, roleUsers };
     }, { isolationLevel: "RepeatableRead" });
     const dates: Date[] = [];
     for (let d = from.getTime(); d <= to.getTime(); d += 86400000) dates.push(new Date(d));
     const efDates = efDateKeys(dates, periods);
     const counts = assignmentCounts(assignments.map(p => ({ userId: p.userId, tanggal: getTanggalKey(p.shift.tanggal) })));
+    const historyById = new Map(roleUsers.map(u=>[u.id,u]));
+    const historical = (id: string, fallback: RoleHistoryState) => historyById.get(id) ?? fallback;
     const regularRequired = (user: { id: string; role: string; rolesTambahan: string[] }, tanggal: Date) => {
       const key = getTanggalKey(tanggal);
-      return regularAttendanceRequired(efDates.has(key), [user.role, ...user.rolesTambahan], counts.get(reportUserDateKey(user.id, key)) ?? 0);
+      return regularAttendanceRequired(efDates.has(key), rolesOnDate(historical(user.id,user),key), counts.get(reportUserDateKey(user.id, key)) ?? 0);
     };
 
     /**
@@ -339,7 +345,7 @@ export async function GET(req: Request) {
         return {
           nama: user.nama,
           nip: user.nip,
-          role: user.role,
+          role: rolesInRange(historical(user.id,user),getTanggalKey(from),getTanggalKey(to)).includes(user.role) ? user.role : rolesInRange(historical(user.id,user),getTanggalKey(from),getTanggalKey(to)).includes("GURU") ? "GURU" : "STAFF",
 
           hadir: rekap.hadir,
           terlambat: rekap.terlambat,
@@ -368,7 +374,7 @@ export async function GET(req: Request) {
      */
     if (tipe === "mengajar") {
       const starts = await loadAcademicStarts();
-      const guru = await prisma.guru.findMany({
+      const guruCandidates = await prisma.guru.findMany({
         where: {
           user: {
             aktif: true,
@@ -396,6 +402,7 @@ export async function GET(req: Request) {
         },
       });
 
+      const guru = guruCandidates.filter(g=>rolesInRange(historical(g.userId,g.user),getTanggalKey(from),getTanggalKey(to)).includes("GURU"));
       const [semuaAbsensi, semuaIzin] = await Promise.all([
         prisma.absensi.findMany({
           where: {
@@ -424,7 +431,7 @@ export async function GET(req: Request) {
               gte: tanggalMulai,
             },
             user: {
-              role: "GURU",
+              role: { in: ["GURU", "STAFF"] },
               aktif: true,
             },
           },
@@ -463,6 +470,8 @@ export async function GET(req: Request) {
       >();
 
       for (const absensi of semuaAbsensi) {
+        const owner = guruByUserId.get(absensi.userId);
+        if (!owner || !rolesOnDate(historical(owner.userId,owner.user),getTanggalKey(absensi.tanggal)).includes("GURU")) continue;
         if (efDates.has(getTanggalKey(absensi.tanggal))) continue;
         if (absensi.jadwal && !sameAcademicPeriod(absensi.jadwal, academicPeriodForDate(new Date(getTanggalKey(absensi.tanggal) + "T00:00:00Z"), starts))) continue;
         const rekap = rekapAbsensi.get(absensi.userId) ?? {
@@ -515,6 +524,7 @@ export async function GET(req: Request) {
             : tanggalSelesai;
 
         for (const tanggalIzin of getDaftarTanggal(mulai, selesai)) {
+          if (!rolesOnDate(historical(dataGuru.userId,dataGuru.user),getTanggalKey(tanggalIzin)).includes("GURU")) continue;
           if (efDates.has(getTanggalKey(tanggalIzin))) continue;
           const hariIzin = getHariEnum(tanggalIzin);
 
